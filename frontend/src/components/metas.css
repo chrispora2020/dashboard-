@@ -1,0 +1,21 @@
+.metas { max-width: 1040px; margin: 24px auto; color: #172645; padding: 0 14px; }
+.metas section, .metas aside { background: white; padding: clamp(14px, 3vw, 30px); border: 1px solid #dfe6f3; border-radius: 18px; margin: 20px 0; }
+.metas aside { background: #eeedff; }
+.metas h2 { font-size: 20px; margin-top: 0; }
+.metas fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.meta-fila { display: flex; align-items: center; gap: 14px; padding: 15px 0; border-top: 1px solid #edf0f6; flex-wrap: wrap; }
+.meta-fila > :first-child { flex: 1 1 220px; overflow-wrap: anywhere; }
+.metas label, .metas small { display: block; font-size: 13px; color: #52607b; }
+.metas input, .metas select, .metas button { font: inherit; padding: 10px 12px; border: 1px solid #ccd6e6; background: white; color: inherit; border-radius: 10px; max-width: 100%; }
+.metas input { display: block; margin: 5px 0; }
+.metas input[type=number] { width: 100px; }
+.metas select { margin-left: 8px; }
+.metas button { background: #6533ce; color: white; border: none; cursor: pointer; font-weight: 600; }
+.metas button:disabled { opacity: .5; cursor: default; }
+.metas .propuesta { background: #eeeaff; color: #5328ae; }
+.metas [role=status]:not(:empty) { position: sticky; bottom: 12px; padding: 12px; background: #172645; color: white; border-radius: 12px; }
+@media(max-width: 620px) {
+  .meta-fila > :first-child { flex-basis: 100%; }
+  .meta-fila { gap: 8px; }
+  .meta-fila select { margin: 0; }
+}

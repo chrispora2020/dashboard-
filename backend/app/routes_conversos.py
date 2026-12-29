@@ -9,6 +9,7 @@ import io
 import pdfplumber
 from datetime import datetime, date
 
+from .historial_recomendaciones import registrar_corte
 from . import db
 from .columnas_listas import mapear_conversos, encabezado_pdf
 from .models import PdfFile, PersonaConverso, MapeoColumna, PeriodoKPI
@@ -41,6 +42,7 @@ def _guardar_lista(db_session, archivo, cantidad, errores):
         ).count()
         if guardados != cantidad:
             raise HTTPException(status_code=500, detail="No se pudo verificar la lista guardada.")
+        registrar_corte(db_session, 'conversos_recomendacion')
         archivo.status = 'processed'
         db_session.commit()
     except Exception:
@@ -247,6 +249,7 @@ async def confirmar_importacion(
 
     # Limpiar datos de importaciones anteriores antes de insertar nuevos
     # Esto asegura que cada importación reemplaza completamente los datos anteriores
+    registrar_corte(db_session, 'conversos_recomendacion')
     db_session.query(PersonaConverso).delete()
     db_session.query(MapeoColumna).delete()
     # Borrar archivos anteriores excepto el actual y los referenciados por CUALQUIER tabla que tenga FK a pdf_files
@@ -535,6 +538,7 @@ async def import_conversos_directo(
         file_id = pdf_file.id
 
         # --- Limpiar datos previos ---
+        registrar_corte(db_session, 'conversos_recomendacion')
         db_session.query(PersonaConverso).delete()
         db_session.query(MapeoColumna).delete()
         # Proteger IDs referenciados por CUALQUIER tabla con FK a pdf_files

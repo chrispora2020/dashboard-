@@ -10,7 +10,7 @@ function agruparPorUnidad(personas) {
   return [...grupos.entries()].sort(([a, personasA], [b, personasB]) => personasB.length - personasA.length || a.localeCompare(b, 'es'))
 }
 
-export default function DetalleConversos({ detalle }) {
+export default function DetalleConversos({ detalle, metasUnidad = {} }) {
   const [busqueda, setBusqueda] = useState('')
   const searchId = useId()
   const bautismos = detalle.indicador === 'bautismos_conversos'
@@ -18,6 +18,11 @@ export default function DetalleConversos({ detalle }) {
   const personas = (bautismos ? detalle.personas : detalle.reales) || []
   const faltantes = detalle.faltantes || []
   const grupos = agruparPorUnidad(personas)
+  if (bautismos) {
+    for (const unidad of Object.keys(metasUnidad)) {
+      if (!grupos.some(([nombre]) => unidad === nombre)) grupos.push([unidad, []])
+    }
+  }
   const titulo = bautismos ? 'Bautismos por unidad' : recomendacion ? 'Con recomendación activa por unidad' : 'Ordenados por unidad'
   const normalizar = value => (value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es')
   const consulta = normalizar(busqueda.trim())
@@ -27,11 +32,11 @@ export default function DetalleConversos({ detalle }) {
     <div className="conversos-detail">
       <section className="detalle-section">
         <h3>{titulo}</h3><p>{grupos.length} unidades · De mayor a menor cantidad</p>
-        {personas.length > 0 ? (
+        {grupos.length > 0 ? (
           <table className="detalle-units">
-            <thead><tr><th scope="col">Unidad</th><th scope="col">Cantidad</th></tr></thead>
+            <thead><tr><th scope="col">Unidad</th><th scope="col">Cantidad</th>{bautismos && <th scope="col">Meta anual</th>}</tr></thead>
             <tbody>{grupos.map(([unidad, miembros]) => (
-              <tr key={unidad}><td>{unidad}</td><td><span className="detalle-count">{miembros.length}</span></td></tr>
+              <tr key={unidad}><td>{unidad}</td><td><span className="detalle-count">{miembros.length}</span></td>{bautismos && <td>{metasUnidad[unidad] ?? '-'}</td>}</tr>
             ))}</tbody>
             <tfoot><tr><th scope="row">Total</th><td><strong>{personas.length}</strong></td></tr></tfoot>
           </table>

@@ -1,3 +1,4 @@
+from .historial_recomendaciones import registrar_corte
 from .columnas_listas import mapear_recomendaciones
 """
 Rutas para gestión de Adultos Investidos con Recomendación: upload e importación
@@ -211,6 +212,7 @@ async def upload_adultos(
         db_session.rollback()
         raise HTTPException(status_code=400, detail=f"Error leyendo archivo: {str(e)}")
 
+    registrar_corte(db_session, 'adultos')
     deleted = db_session.query(AdultoRecomendacion).delete()
     print(f"[DEBUG ADULTOS] Deleted {deleted} previous records")
 
@@ -268,6 +270,7 @@ async def upload_adultos(
         imported += 1
         print(f"[DEBUG ADULTOS IMPORT] Row {idx+1}: nombre={nombre} | estado='{estado_raw}' | norm={estado_norm}")
 
+    registrar_corte(db_session, 'adultos')
     db_session.commit()
     print(f"[DEBUG ADULTOS] Imported {imported}, skipped {skipped}")
 

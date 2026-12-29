@@ -1,10 +1,11 @@
+import { calendario, iniciales, medir } from '../utils/metas'
 import axios from 'axios'
 import { useState } from 'react'
 import API_BASE from '../config'
 import KPICard from './KPICard'
 
 export default function ApiDashboard() {
-  const [year, setYear] = useState('2026')
+  const [year, setYear] = useState(String(calendario().year))
   const [cookie, setCookie] = useState('')
   const [authorization, setAuthorization] = useState('')
   const [loading, setLoading] = useState(false)
@@ -21,7 +22,8 @@ export default function ApiDashboard() {
         cookie: cookie || null,
         authorization: authorization || null,
       })
-      setResultado(data)
+      const plan = await axios.get(API_BASE + '/api/metas/' + year)
+      setResultado({ ...data, metas: { ...iniciales, ...plan.data.metas } })
     } catch (e) {
       setResultado(null)
       setError(e.response?.data?.detail || 'No fue posible consultar APIs de LCR')
@@ -62,17 +64,15 @@ export default function ApiDashboard() {
           <div style={styles.grid}>
             <KPICard
               title='Asistencia Sacramental'
-              meta={resultado.asistencia.meta}
-              actual={resultado.asistencia.total}
+              {...medir(resultado.metas.asistencia, { real: resultado.asistencia.total })}
               comentario='Promedio por unidad y luego suma total.'
               color={resultado.asistencia.porcentaje_logro >= 80 ? '#10b981' : resultado.asistencia.porcentaje_logro >= 50 ? '#f59e0b' : '#ef4444'}
             />
             <KPICard
               title='Jóvenes con Recomendación'
-              meta={resultado.jovenes_recomendacion.meta}
+              {...resultado.metas.jovenes}
               actual={resultado.jovenes_recomendacion.activos_mas_vence_pronto}
               potencial={resultado.jovenes_recomendacion.total_jovenes}
-              unit='%'
               comentario={`Activos + vence pronto: ${resultado.jovenes_recomendacion.activos_mas_vence_pronto} / ${resultado.jovenes_recomendacion.total_jovenes}`}
               color={resultado.jovenes_recomendacion.porcentaje >= 80 ? '#10b981' : resultado.jovenes_recomendacion.porcentaje >= 50 ? '#f59e0b' : '#ef4444'}
             />

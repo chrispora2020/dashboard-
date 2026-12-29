@@ -20,6 +20,7 @@ export default function Navbar({ user, onLogout, canManageLists, isPresidencia }
     '/asignaciones/comites': 'Asignación de Comités',
     '/asignaciones/editar': 'Editar asignaciones',
     '/upload': 'Cargar listas',
+    '/metas': 'Metas anuales',
     '/dashboard-api': 'Dashboard API',
     '/actas/presidencia': 'Actas Presidencia',
     '/actas/consejo': 'Actas Consejo / Comité',
@@ -35,7 +36,7 @@ export default function Navbar({ user, onLogout, canManageLists, isPresidencia }
       title: 'Indicadores',
       links: [
         { to: '/', label: 'Ver indicadores' },
-        ...(canManageLists ? [{ to: '/conversos', label: 'Cargar lista indicadores' }] : [])
+        ...(canManageLists ? [{ to: '/metas', label: 'Metas anuales' }, { to: '/conversos', label: 'Cargar lista indicadores' }] : [])
       ]
     },
     {

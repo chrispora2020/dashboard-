@@ -1,9 +1,12 @@
+import { calendario, iniciales, medir, entrevistas, indicadores } from '../utils/metas'
+import { getKpiMetrics } from '../utils/kpiMetrics'
 import axios from 'axios'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import API_BASE from '../config'
 import KPICard from './KPICard'
 import DetalleConversos from './DetalleConversos'
+import RecomendacionesUnidad from './RecomendacionesUnidad'
 import DetallePanel from './DetallePanel'
 import { getMinisteringSummary, MINISTERING_API_PATH, MINISTERING_STORAGE_KEY, parseMinisteringText } from '../utils/ministering'
 
@@ -32,13 +35,13 @@ function writeCachedJSON(key, value) {
 
 export default function Dashboard() {
 
-  const [kpis, setKpis] = useState([])
+  const [datosKpis, setKpis] = useState([])
   const [loading, setLoading] = useState(true)
   const kpiRequest = useRef(0)
   const [listaConversos, setListaConversos] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
-  const [periodoActual, setPeriodoActual] = useState('2026')
+  const [periodoActual, setPeriodoActual] = useState(String(calendario().year))
   const [trendData, setTrendData] = useState([])
   const [detalleKPI, setDetalleKPI] = useState(null)
   const [detalleError, setDetalleError] = useState(null)
@@ -70,17 +73,48 @@ export default function Dashboard() {
     return unitName
   }
 
+  const year = Number(periodoActual.slice(-4))
+  const [plan, setPlan] = useState(null)
+  const [errorPlan, setErrorPlan] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    function actualizar() {
+      axios.get(API_BASE + '/api/metas/' + year, { signal: controller.signal })
+        .then(({ data }) => {
+          setPlan({ ...data, year })
+          setErrorPlan(false)
+        })
+        .catch(() => { if (!controller.signal.aborted) setErrorPlan(true) })
+    }
+    actualizar()
+    window.addEventListener('focus', actualizar)
+    return () => {
+      controller.abort()
+      window.removeEventListener('focus', actualizar)
+    }
+  }, [year])
+  const metas = plan?.year === year ? { ...iniciales, ...plan.metas } : iniciales
+  const kpis = datosKpis.map(kpi => ({
+    ...kpi, ...medir(metas[kpi.id], {
+      real: kpi.actual, potencial: kpi.id === 'bautismos_conversos' ? undefined : kpi.potencial
+    })
+  }))
+  const otros = {
+    jovenes: medir(metas.jovenes, kpiJovenes),
+    adultos: medir(metas.adultos, kpiAdultos),
+    misioneros: medir(metas.misioneros, kpiMisioneros),
+    asistencia: medir(metas.asistencia, kpiAsistencia),
+    ministracion: medir(metas.ministracion, entrevistas(ministeringParsed))
+  }
+  const bautismos = metas.bautismos_conversos
+  const objetivoAnual = bautismos.unit ? Math.ceil(bautismos.base * bautismos.meta / 100) : bautismos.meta
   const resumenGeneralData = [
-    ...kpis.map((kpi) => ({
-      nombre: kpi.title,
-      actual: kpi.actual ?? 0,
-      meta: kpi.meta ?? 0
-    })),
-    ...(kpiJovenes ? [{ nombre: 'Jóvenes con Recomendación', actual: kpiJovenes.real ?? 0, meta: 100 }] : []),
-    ...(kpiAdultos ? [{ nombre: 'Adultos con Recomendación', actual: kpiAdultos.real ?? 0, meta: 390 }] : []),
-    ...(kpiMisioneros ? [{ nombre: 'Misioneros en el Campo', actual: kpiMisioneros.real ?? 0, meta: 19 }] : []),
-    ...(kpiAsistencia ? [{ nombre: 'Asistencia Sacramental', actual: kpiAsistencia.real ?? 0, meta: 550 }] : [])
-  ].filter((indicador) => indicador.meta > 0)
+    ...kpis, ...Object.entries(otros).map(([id, metric]) => ({ id, ...metric }))
+  ].map(item => ({
+    nombre: indicadores[item.id][0] + (item.unit ? ' (%)' : ''),
+    actual: Number(getKpiMetrics(item).valor.toFixed(1)),
+    meta: item.meta
+  }))
 
   function handleDetalleClick(kpi) {
     setDetalleKPI(null)
@@ -270,10 +304,9 @@ export default function Dashboard() {
     try {
       const { data } = await axios.get(`${API_BASE}/api/kpis/${indicadorId}/tendencia?periodo=${periodoActual}`)
       
-      const mapped = data.tendencia.map(t => ({
-        periodo: t.periodo_nombre,
-        valor: t.valor_real,
-        meta: t.meta
+      const mapped = (Array.isArray(data) ? data : data.tendencia).map(t => ({
+        periodo: t.periodo ?? t.periodo_nombre,
+        valor: t.real ?? t.valor_real
       }))
 
       setTrendData(mapped)
@@ -304,16 +337,16 @@ export default function Dashboard() {
             value={periodoActual}
             onChange={(e) => setPeriodoActual(e.target.value)}
           >
-            <option value="2026">2026 - Año completo</option>
-            <option value="Q1 2026">2026 - Q1</option>
-            <option value="Q2 2026">2026 - Q2</option>
-            <option value="Q3 2026">2026 - Q3</option>
-            <option value="Q4 2026">2026 - Q4</option>
+            {Array.from({ length: calendario().year - 2024 }, (_, i) => 2026 + i)
+              .flatMap(y => ['', 'Q1 ', 'Q2 ', 'Q3 ', 'Q4 '].map(q =>
+                <option key={q + y} value={q + y}>{y} - {q || 'Anual'}</option>
+              ))}
           </select>
         </div></div>
       </div>
 
       <div ref={indicadoresRef}>
+        {errorPlan && <p role="alert">No se pudieron actualizar las metas. Se muestran las ?ltimas disponibles o los valores iniciales.</p>}
         {refreshing && (
           <div style={styles.refreshingBanner}>
             <span style={styles.spinnerInline}>⏳</span> Actualizando indicadores...
@@ -356,13 +389,13 @@ export default function Dashboard() {
                 onDetalleClick={() => handleDetalleClick(kpi)}
               />
               {detalleOpen === kpi.id && (
-                <DetallePanel title={kpi.title} metrics={{ actual: detalleKPI?.resumen?.real ?? kpi.actual, potencial: kpi.unit === '%' ? (detalleKPI?.resumen?.potencial ?? kpi.potencial) : undefined, meta: detalleKPI?.resumen?.meta ?? kpi.meta, unit: kpi.unit, pendientes: kpi.unit === '%' ? (detalleKPI?.faltantes?.length ?? Math.max(0, kpi.potencial - kpi.actual)) : undefined }} subtitle={`Nuevos conversos · ${periodoActual}`} onClose={() => setDetalleOpen(null)}>
+                <DetallePanel title={kpi.title} metrics={{ actual: detalleKPI?.resumen?.real ?? kpi.actual, potencial: kpi.unit === '%' ? kpi.potencial : undefined, meta: kpi.meta, unit: kpi.unit, pendientes: kpi.unit === '%' ? (detalleKPI?.faltantes?.length ?? Math.max(0, kpi.potencial - kpi.actual)) : undefined }} subtitle={`Nuevos conversos · ${periodoActual}`} onClose={() => setDetalleOpen(null)}>
                   {detalleError ? (
                     <div className="detalle-empty" role="alert">
                       <p>{detalleError}</p>
                       <button type="button" className="detalle-back" onClick={() => setDetalleIntento(n => n + 1)}>Reintentar</button>
                     </div>
-                  ) : detalleKPI ? <DetalleConversos detalle={detalleKPI} /> : (
+                  ) : detalleKPI ? <DetalleConversos detalle={detalleKPI} metasUnidad={plan?.year === year ? plan.unidades : {}} /> : (
                     <div className="detalle-loading" role="status">Cargando detalle…</div>
                   )}
                 </DetallePanel>
@@ -382,10 +415,7 @@ export default function Dashboard() {
           <div>
             <h2 style={styles.sectionTitle}>Jóvenes con Recomendación</h2>
             <KPICard
-              meta={100}
-              actual={kpiJovenes.real}
-              potencial={kpiJovenes.potencial}
-              unit="%"
+              {...otros.jovenes}
               comentario={`Activa: ${kpiJovenes.desglose?.activa ?? 0} · Vence pronto: ${kpiJovenes.desglose?.vence_pronto ?? 0}`}
               color={
                 kpiJovenes.real >= 80 ? '#10b981'
@@ -395,7 +425,7 @@ export default function Dashboard() {
               onDetalleClick={() => setDetalleJovenesOpen(v => !v)}
             />
             {detalleJovenesOpen && (
-              <DetallePanel title="Jóvenes con Recomendación" metrics={{ actual: kpiJovenes.real, potencial: kpiJovenes.potencial, meta: 100, unit: '%', pendientes: Math.max(0, kpiJovenes.potencial - kpiJovenes.real) }} onClose={() => setDetalleJovenesOpen(false)}>
+              <DetallePanel title="Jóvenes con Recomendación" metrics={{ ...otros.jovenes, pendientes: Math.max(0, kpiJovenes.potencial - kpiJovenes.real)  }} onClose={() => setDetalleJovenesOpen(false)}>
                 <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
                   {[
                     { label:'Activas',        key:'activa',       bg:'#dcfce7', color:'#166534' },
@@ -441,9 +471,7 @@ export default function Dashboard() {
           <div>
             <h2 style={styles.sectionTitle}>Adultos con Recomendación</h2>
             <KPICard
-              meta={390}
-              actual={kpiAdultos.real}
-              potencial={kpiAdultos.potencial}
+              {...otros.adultos}
               comentario={`Activa: ${kpiAdultos.desglose?.activa ?? 0} · Vence pronto: ${kpiAdultos.desglose?.vence_pronto ?? 0}`}
               color={
                 kpiAdultos.real >= 312 ? '#10b981'
@@ -453,7 +481,7 @@ export default function Dashboard() {
               onDetalleClick={() => setDetalleAdultosOpen(v => !v)}
             />
             {detalleAdultosOpen && (
-              <DetallePanel title="Adultos con Recomendación" metrics={{ actual: kpiAdultos.real, potencial: kpiAdultos.potencial, meta: 390, pendientes: Math.max(0, kpiAdultos.potencial - kpiAdultos.real) }} onClose={() => setDetalleAdultosOpen(false)}>
+              <DetallePanel title="Adultos con Recomendación" metrics={{ ...otros.adultos, pendientes: Math.max(0, kpiAdultos.potencial - kpiAdultos.real)  }} onClose={() => setDetalleAdultosOpen(false)}>
                 <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
                   {[
                     { label:'Activas',       key:'activa',       bg:'#dcfce7', color:'#166534' },
@@ -497,8 +525,7 @@ export default function Dashboard() {
           <div>
             <h2 style={styles.sectionTitle}>Misioneros en el Campo</h2>
             <KPICard
-              meta={19}
-              actual={kpiMisioneros?.real ?? 0}
+              {...otros.misioneros}
               color={
                 (kpiMisioneros?.real ?? 0) >= 17 ? '#10b981'
                 : (kpiMisioneros?.real ?? 0) >= 10 ? '#f59e0b'
@@ -511,7 +538,7 @@ export default function Dashboard() {
               onDetalleClick={kpiMisioneros?.real > 0 || kpiMisioneros?.sub_servicio > 0 ? () => setDetalleMisionerosOpen(v => !v) : undefined}
             />
             {detalleMisionerosOpen && (
-              <DetallePanel title="Misioneros en el Campo" metrics={{ actual: kpiMisioneros?.real ?? 0, meta: 19 }} onClose={() => setDetalleMisionerosOpen(false)}>
+              <DetallePanel title="Misioneros en el Campo" metrics={{ ...otros.misioneros }} onClose={() => setDetalleMisionerosOpen(false)}>
                 {/* Misioneros en el Campo */}
                 {(kpiMisioneros.personas?.length > 0) && (
                   <>
@@ -574,8 +601,7 @@ export default function Dashboard() {
           <div>
             <h2 style={styles.sectionTitle}>Asistencia Sacramental</h2>
             <KPICard
-              meta={550}
-              actual={kpiAsistencia?.real ?? 0}
+              {...otros.asistencia}
               color={
                 (kpiAsistencia?.real ?? 0) >= 495 ? '#10b981'
                 : (kpiAsistencia?.real ?? 0) >= 330 ? '#f59e0b'
@@ -584,7 +610,7 @@ export default function Dashboard() {
               onDetalleClick={kpiAsistencia?.real > 0 ? () => setDetalleAsistenciaOpen(v => !v) : undefined}
             />
             {detalleAsistenciaOpen && (
-              <DetallePanel title="Asistencia Sacramental" metrics={{ actual: kpiAsistencia?.real ?? 0, meta: 550 }} onClose={() => setDetalleAsistenciaOpen(false)}>
+              <DetallePanel title="Asistencia Sacramental" metrics={{ ...otros.asistencia }} onClose={() => setDetalleAsistenciaOpen(false)}>
                 <strong style={{fontSize:13,color:'#374151'}}>Desglose por barrio:</strong>
                 <table style={{width:'100%',borderCollapse:'collapse',marginTop:6,fontSize:13}}>
                   <tbody>
@@ -613,9 +639,7 @@ export default function Dashboard() {
           <div>
             <h2 style={styles.sectionTitle}>Entrevistas de ministración</h2>
             <KPICard
-              meta={100}
-              actual={ministeringSummary.overallPercent}
-              unit={'%'}
+              {...otros.ministracion}
               comentario={`Hombres: ${ministeringSummary.brothersPercent}% (${ministeringSummary.brothersRatio}) · Mujeres: ${ministeringSummary.sistersPercent}% (${ministeringSummary.sistersRatio})`}
               breakdown={[
                 {
@@ -641,7 +665,7 @@ export default function Dashboard() {
               onDetalleClick={ministeringRawText ? () => setDetalleMinisteringOpen(v => !v) : undefined}
             />
             {detalleMinisteringOpen && ministeringRawText && (
-              <DetallePanel title="Entrevistas de ministración" metrics={{ actual: ministeringSummary.overallPercent, meta: 100, unit: '%' }} onClose={() => setDetalleMinisteringOpen(false)}>
+              <DetallePanel title="Entrevistas de ministración" metrics={{ ...otros.ministracion }} onClose={() => setDetalleMinisteringOpen(false)}>
                 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(220px, 1fr))',gap:16}}>
                   {[
                     { key: 'brothers', title: 'Hombres', color: '#0f6b82' },
@@ -690,11 +714,14 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {plan?.year === year && plan.historial && <div style={styles.info}>
+        <RecomendacionesUnidad historial={plan.historial} metas={metas} year={year} destino={year} />
+      </div>}
       {trendData.length > 0 && (
         <div style={styles.chartSection}>
           <h3 style={styles.chartTitle}>Tendencia Mensual - {kpis[0]?.title}</h3>
           <ResponsiveContainer width="100%" height={300}>
-            <LineChart data={trendData}>
+            <LineChart data={trendData.map(t => ({ ...t, meta: objetivoAnual / 12 }))}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis dataKey="periodo" />
               <YAxis />
@@ -713,7 +740,7 @@ export default function Dashboard() {
                 stroke="#d1d5db" 
                 strokeWidth={2}
                 strokeDasharray="5 5"
-                name="Meta"
+                name="Promedio mensual necesario"
               />
             </LineChart>
           </ResponsiveContainer>

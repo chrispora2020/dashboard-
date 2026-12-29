@@ -1,3 +1,4 @@
+from .historial_recomendaciones import registrar_corte
 from .columnas_listas import mapear_recomendaciones
 """
 Rutas para gestión de Jóvenes con Recomendación: upload e importación
@@ -381,6 +382,7 @@ async def upload_jovenes(
         raise HTTPException(status_code=400, detail=f"Error leyendo archivo: {str(e)}")
 
     # Clean previous data
+    registrar_corte(db_session, 'jovenes')
     deleted = db_session.query(JovenRecomendacion).delete()
     print(f"[DEBUG JOVENES] Deleted {deleted} previous records")
 
@@ -440,6 +442,7 @@ async def upload_jovenes(
         imported += 1
         print(f"[DEBUG IMPORT] Row {idx+1}: nombre={nombre} | estado_raw='{estado_raw}' | venc_raw='{venc_raw}' | norm={estado_norm}")
 
+    registrar_corte(db_session, 'jovenes')
     db_session.commit()
     print(f"[DEBUG JOVENES] Imported {imported}, skipped {skipped}")
 

@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import ApiDashboard from './components/ApiDashboard'
 import CouncilAssignments from './components/CouncilAssignments'
 import Dashboard from './components/Dashboard'
+import Metas from './components/Metas'
 import ImportacionConversos from './components/ImportacionConversos'
 import Login from './components/Login'
 import MeetingMinutes from './components/MeetingMinutes'
@@ -101,6 +102,7 @@ export default function App() {
         <main className="app-content">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/metas" element={canManageLists ? <Metas /> : <Navigate to="/" replace />} />
           <Route
             path="/upload"
             element={canManageLists ? <Upload /> : <Navigate to="/" replace />}
