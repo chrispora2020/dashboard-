@@ -44,7 +44,7 @@ class RegistroVisita(BaseModel):
     mes: conint(strict=True, ge=1, le=12)
     unidad: constr(strip_whitespace=True, min_length=1, max_length=200)
     grupo: Literal['primaria', 'mujeres', 'adultos']
-    visitante: Literal['', 'obispo', 'presidente', 'consejero']
+    visitante: Literal['', 'realizada', 'obispo', 'presidente', 'consejero']
 
 
 class Meta(BaseModel):

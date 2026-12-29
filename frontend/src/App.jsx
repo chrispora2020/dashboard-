@@ -114,7 +114,7 @@ export default function App() {
           />
           <Route
             path="/conversos"
-            element={canManageLists ? <ImportacionConversos /> : <Navigate to="/" replace />}
+            element={canManageLists ? <ImportacionConversos token={user.session?.token} /> : <Navigate to="/" replace />}
           />
           <Route
             path="/dashboard-api"

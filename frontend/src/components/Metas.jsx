@@ -11,9 +11,9 @@ const mensaje = error => typeof error.response?.data?.detail === 'string'
   ? error.response.data.detail : 'No se pudo completar la operación. Revisá los datos y volvé a intentar.'
 
 async function resultados(year) {
-  const paths = ['kpis/resumen?periodo=' + year, 'jovenes/kpi', 'adultos/kpi',
-    'misioneros/kpi', 'asistencia/kpi?periodo=' + year, MINISTERING_API_PATH.slice(5)]
-  const responses = await Promise.allSettled(paths.map(path => axios.get(API_BASE + '/api/' + path)))
+  const paths = ['kpis/resumen', 'jovenes/kpi', 'adultos/kpi',
+    'misioneros/kpi', 'asistencia/kpi', MINISTERING_API_PATH.slice(5)]
+  const responses = await Promise.allSettled(paths.map(path => axios.get(API_BASE + '/api/' + path, { params: { periodo: year } })))
   const [resumen, jovenes, adultos, misioneros, asistencia, texto] = responses.map(r => r.value?.data)
   const registros = { jovenes, adultos, misioneros, asistencia }
   if (texto?.text) registros.ministracion = entrevistas(parseMinisteringText(texto.text))

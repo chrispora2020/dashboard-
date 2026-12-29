@@ -6,10 +6,13 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 import pandas as pd
 import io
+import re
+from dateutil import parser as dateparser
 import pdfplumber
 from datetime import datetime, date
 
 from .historial_recomendaciones import registrar_corte
+from .periodos_listas import limites, normalizar
 from . import db
 from .columnas_listas import mapear_conversos, encabezado_pdf
 from .models import PdfFile, PersonaConverso, MapeoColumna, PeriodoKPI
@@ -24,6 +27,21 @@ from .normalizacion import (
 )
 
 router = APIRouter(prefix='/conversos', tags=['conversos'])
+
+MESES = 'ene feb mar abr may jun jul ago sep oct nov dic'.split()
+
+
+def leer_fecha(valor):
+    texto = ' '.join(valor.lower().split())
+    partes = re.fullmatch(r'(\d{1,2}) (?:de )?([a-z]+)\.? (?:de )?(\d{4})', texto)
+    if partes:
+        dia, mes, anio = partes.groups()
+        prefijo = 'sep' if mes.startswith('set') else mes[:3]
+        if prefijo in MESES:
+            return date(int(anio), MESES.index(prefijo) + 1, int(dia))
+    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', texto):
+        return date.fromisoformat(texto)
+    return dateparser.parse(texto, dayfirst=True).date()
 
 
 def _guardar_lista(db_session, archivo, cantidad, errores):
@@ -42,7 +60,7 @@ def _guardar_lista(db_session, archivo, cantidad, errores):
         ).count()
         if guardados != cantidad:
             raise HTTPException(status_code=500, detail="No se pudo verificar la lista guardada.")
-        registrar_corte(db_session, 'conversos_recomendacion')
+        registrar_corte(db_session, 'conversos_recomendacion', (archivo.file_metadata or {}).get('periodo'))
         archivo.status = 'processed'
         db_session.commit()
     except Exception:
@@ -336,7 +354,7 @@ async def confirmar_importacion(
                         elif isinstance(val, str) and val.strip():
                             try:
                                 val_norm = ' '.join(val.split())
-                                val = dateparser.parse(val_norm, dayfirst=True).date()
+                                val = leer_fecha(val_norm)
                             except Exception:
                                 advertencias.append(f'Fila {idx+1}: fecha inválida en {col_dst} ({val})')
                                 val = None
@@ -447,7 +465,7 @@ async def confirmar_importacion(
                     from dateutil import parser as dateparser
                     m = re.search(r"(\d{1,2} \w{3} \d{4})", str(row.values))
                     if m:
-                        datos['fecha_confirmacion'] = dateparser.parse(m.group(1), dayfirst=True).date()
+                        datos['fecha_confirmacion'] = leer_fecha(m.group(1))
                     else:
                         from datetime import datetime
                         datos['fecha_confirmacion'] = datetime.now().date()
@@ -496,14 +514,16 @@ async def confirmar_importacion(
 @router.post('/import')
 async def import_conversos_directo(
     file: UploadFile = File(...),
-    db_session: Session = Depends(db.get_db)
+    db_session: Session = Depends(db.get_db),
+    periodo: str = None,
 ):
     """
     Importa conversos en un solo paso: lee el archivo en memoria, procesa y guarda.
     No requiere almacenamiento en disco (compatible con Render y plataformas efímeras).
     """
-    import os, re
-    from dateutil import parser as dateparser
+    if periodo:
+        periodo = normalizar(periodo)
+        inicio, fin = limites(periodo)
 
     fname_lower = file.filename.lower() if file.filename else ''
     allowed_extensions = ('.pdf', '.csv', '.xls', '.xlsx')
@@ -531,7 +551,7 @@ async def import_conversos_directo(
             mime=file.content_type,
             size_bytes=len(contents),
             status='processing',
-            file_metadata={'total_filas': len(df), 'columnas': list(df.columns)}
+            file_metadata={'periodo': periodo, 'total_filas': len(df), 'columnas': list(df.columns)}
         )
         db_session.add(pdf_file)
         db_session.flush()
@@ -539,11 +559,15 @@ async def import_conversos_directo(
 
         # --- Limpiar datos previos ---
         registrar_corte(db_session, 'conversos_recomendacion')
-        db_session.query(PersonaConverso).delete()
+        anteriores = db_session.query(PersonaConverso)
+        if periodo:
+            anteriores = anteriores.filter(PersonaConverso.fecha_confirmacion >= inicio,
+                                           PersonaConverso.fecha_confirmacion < fin)
+        anteriores.delete(synchronize_session=False)
         db_session.query(MapeoColumna).delete()
         # Proteger IDs referenciados por CUALQUIER tabla con FK a pdf_files
         from .models import JovenRecomendacion, AdultoRecomendacion, MisioneroCampo, PdfFile as PdfFileModel
-        ids_en_uso = set()
+        ids_en_uso = {row[0] for row in db_session.query(PersonaConverso.archivo_fuente_id) if row[0]}
         for row in db_session.query(JovenRecomendacion.archivo_fuente_id).all():
             if row.archivo_fuente_id:
                 ids_en_uso.add(row.archivo_fuente_id)
@@ -596,7 +620,7 @@ async def import_conversos_directo(
                                 try:
                                     # Normalizar espacios en la cadena (no-break spaces, etc.)
                                     val_norm = ' '.join(val.split())
-                                    val = dateparser.parse(val_norm, dayfirst=True).date()
+                                    val = leer_fecha(val_norm)
                                 except Exception:
                                     advertencias.append(f'Fila {idx+1}: fecha inválida en {col_dst} ({val})')
                                     val = None
@@ -667,12 +691,19 @@ async def import_conversos_directo(
                         edad_val = int(str(edad_cruda).strip())
                     except Exception:
                         edad_val = None
+                if periodo:
+                    fecha = datos.get('fecha_confirmacion')
+                    if not fecha:
+                        errores.append(f'Fila {idx+1}: revise la fecha de confirmacion.')
+                        continue
+                    if not inicio <= fecha < fin:
+                        continue
                 # Fecha confirmación fallback
                 if not datos.get('fecha_confirmacion'):
                     try:
                         m = re.search(r"(\d{1,2} \w{3} \d{4})", str(row.values))
                         if m:
-                            datos['fecha_confirmacion'] = dateparser.parse(m.group(1), dayfirst=True).date()
+                            datos['fecha_confirmacion'] = leer_fecha(m.group(1))
                         else:
                             datos['fecha_confirmacion'] = datetime.now().date()
                     except Exception:
@@ -702,6 +733,8 @@ async def import_conversos_directo(
                 errores.append(f'Fila {idx+1}: {str(e)}')
                 print(f"[IMPORT] Error fila {idx+1}: {str(e)}")
 
+        if periodo and not personas_importadas and not errores:
+            raise HTTPException(400, 'No hay confirmaciones en el periodo seleccionado.')
         _guardar_lista(db_session, pdf_file, personas_importadas, errores)
         print(f"[IMPORT] Total personas importadas: {personas_importadas}")
 

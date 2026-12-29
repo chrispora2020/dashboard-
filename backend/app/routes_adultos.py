@@ -1,3 +1,4 @@
+from .periodos_listas import consulta, normalizar
 from .historial_recomendaciones import registrar_corte
 from .columnas_listas import mapear_recomendaciones
 """
@@ -178,9 +179,10 @@ def _parse_adultos_line(line: str, estados: list, mes_re, unidad_re) -> dict:
 @router.post('/upload')
 async def upload_adultos(
     file: UploadFile = File(...),
-    db_session: Session = Depends(db.get_db)
+    db_session: Session = Depends(db.get_db),
+    periodo: str = None,
 ):
-    """Sube lista de adultos investidos con recomendación e importa directamente."""
+    periodo = normalizar(periodo)
     contents = await file.read()
 
     uploads_dir = '/app/uploads'
@@ -190,11 +192,11 @@ async def upload_adultos(
         f.write(contents)
 
     pdf_file = PdfFile(
+        file_metadata={'periodo': periodo},
         filename=file.filename,
         mime=file.content_type,
         size_bytes=len(contents),
         status='processed',
-        file_metadata={}
     )
     db_session.add(pdf_file)
     db_session.flush()
@@ -212,8 +214,8 @@ async def upload_adultos(
         db_session.rollback()
         raise HTTPException(status_code=400, detail=f"Error leyendo archivo: {str(e)}")
 
-    registrar_corte(db_session, 'adultos')
-    deleted = db_session.query(AdultoRecomendacion).delete()
+    registrar_corte(db_session, 'adultos', periodo)
+    deleted = consulta(db_session, AdultoRecomendacion, periodo, exacto=True).delete(synchronize_session=False)
     print(f"[DEBUG ADULTOS] Deleted {deleted} previous records")
 
     SKIP_NOMBRES = [
@@ -270,7 +272,10 @@ async def upload_adultos(
         imported += 1
         print(f"[DEBUG ADULTOS IMPORT] Row {idx+1}: nombre={nombre} | estado='{estado_raw}' | norm={estado_norm}")
 
-    registrar_corte(db_session, 'adultos')
+    if not imported:
+        db_session.rollback()
+        raise HTTPException(400, 'El archivo no contiene registros para importar.')
+    registrar_corte(db_session, 'adultos', periodo)
     db_session.commit()
     print(f"[DEBUG ADULTOS] Imported {imported}, skipped {skipped}")
 
@@ -283,12 +288,12 @@ async def upload_adultos(
 
 
 @router.get('/kpi')
-async def kpi_adultos_recomendacion(db_session: Session = Depends(db.get_db)):
+async def kpi_adultos_recomendacion(db_session: Session = Depends(db.get_db), periodo: str = None):
     """
     KPI: Adultos Investidos con Recomendación.
     Real = activa + vence_pronto / Potencial = todos
     """
-    todos = db_session.query(AdultoRecomendacion).all()
+    todos = consulta(db_session, AdultoRecomendacion, periodo).all()
     empty = {
         "indicador": "adultos_recomendacion",
         "nombre": "Adultos Investidos con Recomendación",

@@ -1,6 +1,7 @@
 import { calendario, iniciales, medir, entrevistas, indicadores } from '../utils/metas'
 import { getKpiMetrics } from '../utils/kpiMetrics'
 import axios from 'axios'
+import { useSearchParams } from 'react-router-dom'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import API_BASE from '../config'
@@ -43,7 +44,10 @@ export default function Dashboard({ token }) {
   const [listaConversos, setListaConversos] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState(null)
-  const [periodoActual, setPeriodoActual] = useState(String(calendario().year))
+  const [params, setParams] = useSearchParams()
+  const periodoUrl = params.get('periodo') || ''
+  const periodoActual = /^20\d{2}(-Q[1-4])?$/.test(periodoUrl)
+    ? periodoUrl.replace(/^(\d{4})-(Q\d)$/, '$2 $1') : String(calendario().year)
   const [trendData, setTrendData] = useState([])
   const [detalleKPI, setDetalleKPI] = useState(null)
   const [detalleError, setDetalleError] = useState(null)
@@ -60,7 +64,7 @@ export default function Dashboard({ token }) {
   const [asistenciaInput, setAsistenciaInput] = useState('')
   const [asistenciaSaving, setAsistenciaSaving] = useState(false)
   const [detalleMinisteringOpen, setDetalleMinisteringOpen] = useState(false)
-  const [ministeringRawText, setMinisteringRawText] = useState(() => localStorage.getItem(MINISTERING_STORAGE_KEY) || '')
+  const [ministeringRawText, setMinisteringRawText] = useState('')
   const indicadoresRef = useRef(null)
   const ministeringParsed = useMemo(() => parseMinisteringText(ministeringRawText), [ministeringRawText])
   const ministeringSummary = useMemo(() => getMinisteringSummary(ministeringParsed), [ministeringParsed])
@@ -142,13 +146,6 @@ export default function Dashboard({ token }) {
   console.log('Dashboard component rendering')
 
   useEffect(() => {
-    fetchJovenesKPI()
-    fetchAdultosKPI()
-    fetchMisionerosKPI()
-    fetchAsistenciaKPI()
-  }, [periodoActual])
-
-  useEffect(() => {
     const refresh = () => {
       if (!document.querySelector('dialog[open]')) fetchKPIs()
     }
@@ -165,73 +162,42 @@ export default function Dashboard({ token }) {
   }, [periodoActual])
 
   useEffect(() => {
-    async function syncMinistering() {
+    const controller = new AbortController()
+    const params = { periodo: periodoActual }
+    async function cargar(path, key, asignar) {
+      const cache = key + ':' + periodoActual
       try {
-        const { data } = await axios.get(`${API_BASE}${MINISTERING_API_PATH}`)
-        const persistedText = data?.text || ''
-        setMinisteringRawText(persistedText)
-        localStorage.setItem(MINISTERING_STORAGE_KEY, persistedText)
-      } catch (err) {
-        setMinisteringRawText(localStorage.getItem(MINISTERING_STORAGE_KEY) || '')
+        const { data } = await axios.get(API_BASE + path, { params, signal: controller.signal })
+        if (controller.signal.aborted) return
+        asignar(data)
+        writeCachedJSON(cache, data)
+      } catch {
+        if (!controller.signal.aborted) asignar(readCachedJSON(cache, null))
       }
     }
-
-    syncMinistering()
-    window.addEventListener('storage', syncMinistering)
-    window.addEventListener('focus', syncMinistering)
-
+    setKpiJovenes(null)
+    setKpiAdultos(null)
+    setKpiMisioneros(null)
+    setKpiAsistencia(null)
+    setMinisteringRawText('')
+    function actualizar() {
+      cargar('/api/jovenes/kpi', KPI_JOVENES_STORAGE_KEY, setKpiJovenes)
+      cargar('/api/adultos/kpi', KPI_ADULTOS_STORAGE_KEY, setKpiAdultos)
+      cargar('/api/misioneros/kpi', KPI_MISIONEROS_STORAGE_KEY, setKpiMisioneros)
+      cargar('/api/asistencia/kpi', KPI_ASISTENCIA_STORAGE_KEY, mostrarAsistencia)
+      cargar(MINISTERING_API_PATH, MINISTERING_STORAGE_KEY, data => setMinisteringRawText(data?.text || ''))
+    }
+    actualizar()
+    window.addEventListener('focus', actualizar)
     return () => {
-      window.removeEventListener('storage', syncMinistering)
-      window.removeEventListener('focus', syncMinistering)
+      controller.abort()
+      window.removeEventListener('focus', actualizar)
     }
-  }, [])
+  }, [periodoActual])
 
-  async function fetchJovenesKPI() {
-    try {
-      const { data } = await axios.get(`${API_BASE}/api/jovenes/kpi`)
-      setKpiJovenes(data)
-      writeCachedJSON(KPI_JOVENES_STORAGE_KEY, data)
-    } catch (e) {
-      const cached = readCachedJSON(KPI_JOVENES_STORAGE_KEY, null)
-      setKpiJovenes(cached)
-    }
-  }
-
-  async function fetchAdultosKPI() {
-    try {
-      const { data } = await axios.get(`${API_BASE}/api/adultos/kpi`)
-      setKpiAdultos(data)
-      writeCachedJSON(KPI_ADULTOS_STORAGE_KEY, data)
-    } catch (e) {
-      const cached = readCachedJSON(KPI_ADULTOS_STORAGE_KEY, null)
-      setKpiAdultos(cached)
-    }
-  }
-
-  async function fetchMisionerosKPI() {
-    try {
-      const { data } = await axios.get(`${API_BASE}/api/misioneros/kpi`)
-      console.log('[MISIONEROS KPI]', JSON.stringify(data, null, 2))
-      setKpiMisioneros(data)
-      writeCachedJSON(KPI_MISIONEROS_STORAGE_KEY, data)
-    } catch (e) {
-      console.error('[MISIONEROS KPI] Error:', e)
-      const cached = readCachedJSON(KPI_MISIONEROS_STORAGE_KEY, null)
-      setKpiMisioneros(cached)
-    }
-  }
-
-  async function fetchAsistenciaKPI() {
-    try {
-      const { data } = await axios.get(`${API_BASE}/api/asistencia/kpi?periodo=${periodoActual}`)
-      setKpiAsistencia(data)
-      setAsistenciaInput(data.real > 0 ? String(data.real) : '')
-      writeCachedJSON(KPI_ASISTENCIA_STORAGE_KEY, data)
-    } catch (e) {
-      const cached = readCachedJSON(KPI_ASISTENCIA_STORAGE_KEY, null)
-      setKpiAsistencia(cached)
-      setAsistenciaInput(cached?.real > 0 ? String(cached.real) : '')
-    }
+  function mostrarAsistencia(data) {
+    setKpiAsistencia(data)
+    setAsistenciaInput(data?.real > 0 ? String(data.real) : '')
   }
 
   async function guardarAsistencia() {
@@ -240,7 +206,8 @@ export default function Dashboard({ token }) {
     setAsistenciaSaving(true)
     try {
       await axios.post(`${API_BASE}/api/asistencia/registrar`, { periodo: periodoActual, valor: val })
-      await fetchAsistenciaKPI()
+      const { data } = await axios.get(API_BASE + '/api/asistencia/kpi', { params: { periodo: periodoActual } })
+      mostrarAsistencia(data)
     } catch (e) {
       alert('Error al guardar: ' + (e.response?.data?.detail || e.message))
     } finally {
@@ -337,7 +304,7 @@ export default function Dashboard({ token }) {
           <select id="dashboard-period"
             style={styles.select}
             value={periodoActual}
-            onChange={(e) => setPeriodoActual(e.target.value)}
+            onChange={(e) => setParams({ periodo: e.target.value.replace(/^(Q\d) (\d{4})$/, '$2-$1') })}
           >
             {Array.from({ length: calendario().year - 2024 }, (_, i) => 2026 + i)
               .flatMap(y => ['', 'Q1 ', 'Q2 ', 'Q3 ', 'Q4 '].map(q =>
@@ -715,13 +682,11 @@ export default function Dashboard({ token }) {
             )}
           </div>
 
+          {plan?.year === year && <Visitas tarjeta key={periodoActual} plan={plan} periodo={periodoActual} token={token}
+            mesInicial={Number(params.get('mes'))}
+            actualizar={visitas => setPlan(prev => prev?.year === year ? { ...prev, visitas } : prev)} />}
         </div>
       </div>
-
-      {plan?.year === year && <div style={styles.info}>
-        <Visitas key={periodoActual} plan={plan} periodo={periodoActual} token={token}
-          actualizar={visitas => setPlan(prev => prev?.year === year ? { ...prev, visitas } : prev)} />
-      </div>}
       {plan?.year === year && plan.historial && <div style={styles.info}>
         <RecomendacionesUnidad historial={plan.historial} metas={metas} year={year} destino={year} />
       </div>}

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import Column, Date, Integer, JSON, String, func
 
 from .db import Base
+from .periodos_listas import consulta, archivos_por_periodo
 from .models import AdultoRecomendacion, JovenRecomendacion, PersonaConverso
 from .normalizacion import normalizar_estado_recomendacion
 
@@ -44,22 +45,31 @@ class CorteRecomendacion(Base):
     resultados = Column(JSON, nullable=False)
 
 
-def calcular(db, grupo):
+def calcular(db, grupo, periodo=None):
     modelo = GRUPOS[grupo]
-    carga = db.query(func.max(modelo.created_at)).scalar()
+    if modelo is PersonaConverso:
+        filas = db.query(modelo)
+    else:
+        archivos = archivos_por_periodo(db, modelo)
+        if not archivos:
+            return None
+        periodo = periodo[:4] if periodo else max(archivos)[:4]
+        filas = consulta(db, modelo, periodo)
+    carga = filas.with_entities(func.max(modelo.created_at)).scalar()
     if not carga:
         return None
     if carga.tzinfo is None:
         carga = carga.replace(tzinfo=timezone.utc)
     fecha = carga.astimezone(MONTEVIDEO).date()
+    year = int(periodo[:4]) if periodo else fecha.year
     unidades = {}
     if modelo is PersonaConverso:
         filas = db.query(modelo.unidad, modelo.estado_recomendacion_raw).filter(
-            modelo.fecha_confirmacion.between(fecha.replace(month=1, day=1), fecha.replace(month=12, day=31)),
+            modelo.fecha_confirmacion.between(datetime(year, 1, 1).date(), datetime(year, 12, 31).date()),
             modelo.edad_al_confirmar > 11,
         )
     else:
-        filas = db.query(modelo.unidad, modelo.estado_normalizado)
+        filas = filas.with_entities(modelo.unidad, modelo.estado_normalizado)
     for nombre, estado in filas:
         unidad = (nombre or '').strip() or 'Sin unidad registrada'
         valores = unidades.setdefault(unidad, {'real': 0, 'potencial': 0})
@@ -69,14 +79,14 @@ def calcular(db, grupo):
         if activa:
             valores['real'] += 1
     if unidades:
-        return CorteRecomendacion(grupo=grupo, year=fecha.year, fecha=fecha, resultados=unidades)
+        return CorteRecomendacion(grupo=grupo, year=year, fecha=fecha, resultados=unidades)
 
 
-def registrar_corte(db, grupo):
+def registrar_corte(db, grupo, periodo=None):
     db.flush()
     if grupo == 'conversos_recomendacion':
         guardar_bautismos(db)
-    corte = calcular(db, grupo)
+    corte = calcular(db, grupo, periodo)
     if corte:
         db.merge(corte)
         db.flush()

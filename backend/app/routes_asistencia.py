@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from .db import get_db
+from .periodos_listas import normalizar, opciones
 from .models import AsistenciaSacramental
 
 router = APIRouter(prefix='/asistencia', tags=['asistencia'])
@@ -52,14 +53,15 @@ def _parse_asistencia_txt(content: bytes) -> tuple[int, dict]:
 
 
 class RegistrarAsistenciaBody(BaseModel):
-    periodo: str = '2026'
+    periodo: str = None
     valor: int
     notas: str = ''
 
 
 @router.post('/upload')
-async def upload_asistencia(file: UploadFile = File(...), periodo: str = '2026', db: Session = Depends(get_db)):
+async def upload_asistencia(file: UploadFile = File(...), periodo: str = None, db: Session = Depends(get_db)):
     """Sube un TXT con asistencia por barrio y suma el total."""
+    periodo = normalizar(periodo)
     content = await file.read()
     fname = file.filename.lower()
 
@@ -102,6 +104,7 @@ async def upload_asistencia(file: UploadFile = File(...), periodo: str = '2026',
 def registrar_asistencia(body: RegistrarAsistenciaBody, db: Session = Depends(get_db)):
     """Registra o actualiza el valor de asistencia sacramental para un periodo."""
     # Actualizar si ya existe para ese periodo, si no crear
+    body.periodo = normalizar(body.periodo)
     existente = db.query(AsistenciaSacramental).filter(
         AsistenciaSacramental.periodo == body.periodo
     ).first()
@@ -122,10 +125,12 @@ def registrar_asistencia(body: RegistrarAsistenciaBody, db: Session = Depends(ge
 
 
 @router.get('/kpi')
-def get_kpi_asistencia(periodo: str = '2026', db: Session = Depends(get_db)):
-    registro = db.query(AsistenciaSacramental).filter(
-        AsistenciaSacramental.periodo == periodo
-    ).order_by(AsistenciaSacramental.created_at.desc()).first()
+def get_kpi_asistencia(periodo: str = None, db: Session = Depends(get_db)):
+    periodos = opciones(periodo)
+    filas = db.query(AsistenciaSacramental).filter(
+        AsistenciaSacramental.periodo.in_(periodos)
+    ).order_by(AsistenciaSacramental.created_at.desc()).all()
+    registro = min(filas, key=lambda fila: periodos.index(fila.periodo), default=None)
 
     valor = registro.valor if registro else 0
     porcentaje = round((valor / META_ASISTENCIA) * 100, 1) if META_ASISTENCIA > 0 else 0

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from . import db
 from .models import AppSetting
+from .periodos_listas import normalizar, opciones
 
 router = APIRouter()
 
@@ -15,20 +16,18 @@ class MinisteringPayload(BaseModel):
 
 
 @router.get('/ministering')
-def get_ministering_text(session: Session = Depends(db.get_db)):
-    setting = session.query(AppSetting).filter(AppSetting.key == MINISTERING_TEXT_KEY).first()
-    return {'text': setting.value if setting else ''}
+def get_ministering_text(session: Session = Depends(db.get_db), periodo: str = None):
+    keys = [MINISTERING_TEXT_KEY + ':' + p for p in opciones(periodo)]
+    if periodo is None or normalizar(periodo) == '2026':
+        keys.append(MINISTERING_TEXT_KEY)
+    settings = session.query(AppSetting).filter(AppSetting.key.in_(keys))
+    valores = {s.key: s.value for s in settings}
+    return {'text': next((valores[k] for k in keys if k in valores), '')}
 
 
 @router.post('/ministering')
-def save_ministering_text(payload: MinisteringPayload, session: Session = Depends(db.get_db)):
-    setting = session.query(AppSetting).filter(AppSetting.key == MINISTERING_TEXT_KEY).first()
-
-    if not setting:
-        setting = AppSetting(key=MINISTERING_TEXT_KEY, value=payload.text or '')
-        session.add(setting)
-    else:
-        setting.value = payload.text or ''
-
+def save_ministering_text(payload: MinisteringPayload, session: Session = Depends(db.get_db), periodo: str = None):
+    key = MINISTERING_TEXT_KEY + ':' + normalizar(periodo)
+    session.merge(AppSetting(key=key, value=payload.text or ''))
     session.commit()
-    return {'ok': True, 'text': setting.value}
+    return {'ok': True, 'text': payload.text or ''}

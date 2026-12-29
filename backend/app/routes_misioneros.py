@@ -3,6 +3,7 @@ import re
 import csv
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
+from .periodos_listas import consulta, normalizar
 from .db import get_db
 from .models import MisioneroCampo, PdfFile
 
@@ -353,7 +354,12 @@ async def debug_pdf(file: UploadFile = File(...)):
     return result
 
 @router.post('/upload')
-async def upload_misioneros(file: UploadFile = File(...), db: Session = Depends(get_db)):
+async def upload_misioneros(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    periodo: str = None,
+):
+    periodo = normalizar(periodo)
     content = await file.read()
     fname = file.filename.lower()
 
@@ -377,6 +383,7 @@ async def upload_misioneros(file: UploadFile = File(...), db: Session = Depends(
 
     # Registrar archivo
     pdf_file = PdfFile(
+        file_metadata={'periodo': periodo},
         filename=file.filename,
         mime=file.content_type or 'application/octet-stream',
         size_bytes=len(content),
@@ -386,7 +393,7 @@ async def upload_misioneros(file: UploadFile = File(...), db: Session = Depends(
     db.flush()
 
     # Limpiar registros anteriores
-    db.query(MisioneroCampo).delete()
+    consulta(db, MisioneroCampo, periodo, exacto=True).delete(synchronize_session=False)
 
     # Insertar nuevos
     total = 0
@@ -419,8 +426,8 @@ async def upload_misioneros(file: UploadFile = File(...), db: Session = Depends(
 
 
 @router.get('/kpi')
-def get_kpi_misioneros(db: Session = Depends(get_db)):
-    todos = db.query(MisioneroCampo).all()
+def get_kpi_misioneros(db: Session = Depends(get_db), periodo: str = None):
+    todos = consulta(db, MisioneroCampo, periodo).all()
 
     # En el campo = misiones reales (Bolivia, México, etc.) – los que NO son servicio a la Iglesia
     en_campo = [m for m in todos if not m.es_mision_servicio]

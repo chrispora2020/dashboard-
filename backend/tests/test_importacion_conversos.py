@@ -27,12 +27,29 @@ class ImportacionConversosTest(unittest.TestCase):
     def tearDown(self):
         self.engine.dispose()
 
-    def importar(self, filas):
+    def importar(self, filas, periodo=None):
         csv = 'nombre_preferencia,edad,sexo,sacerdocio,estado_recomendacion_raw,unidad,fecha_confirmación\n'
         csv += '\n'.join(filas)
         file = UploadFile(filename='conversos.csv', file=io.BytesIO(csv.encode('utf-8')))
         with Session(self.engine) as session, contextlib.redirect_stdout(io.StringIO()):
-            return asyncio.run(import_conversos_directo(file, session))
+            return asyncio.run(import_conversos_directo(file, session, periodo))
+
+    def test_reemplazo_trimestral_respeta_fechas_y_otros_periodos(self):
+        filas = [
+            'Primero,20,V,,Activa,Norte,31 mar 2026',
+            'Segundo,20,V,,Activa,Norte,1 abr 2026',
+            'Tercero,20,V,,Activa,Norte,5 ago 2026',
+            'Cuarto,20,V,,Activa,Norte,31 dic 2026',
+            'Siguiente,20,V,,Activa,Norte,1 ene 2027',
+        ]
+        self.assertEqual(self.importar(filas, '2026')['total'], 4)
+        self.assertEqual(self.importar(filas, '2027-Q1')['total'], 1)
+        self.assertEqual(self.importar(filas, '2026-Q4')['total'], 1)
+        with Session(self.engine) as session:
+            self.assertEqual(session.query(PersonaConverso).count(), 5)
+            for periodo in ['Q1 2026', 'Q2 2026', 'Q3 2026', 'Q4 2026', 'Q1 2027']:
+                resumen = asyncio.run(obtener_resumen_kpis(periodo, None, session))
+                self.assertEqual(resumen['lista_conversos']['en_periodo'], 1)
 
     def resumen(self):
         with Session(self.engine) as session:

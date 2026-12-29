@@ -1,3 +1,4 @@
+from .periodos_listas import consulta, normalizar
 from .historial_recomendaciones import registrar_corte
 from .columnas_listas import mapear_recomendaciones
 """
@@ -341,12 +342,10 @@ def _merge_jovenes_rows(raw_rows: list, num_cols: int) -> list:
 @router.post('/upload')
 async def upload_jovenes(
     file: UploadFile = File(...),
-    db_session: Session = Depends(db.get_db)
+    db_session: Session = Depends(db.get_db),
+    periodo: str = None,
 ):
-    """
-    Sube lista de jóvenes e importa directamente (sin mapeo manual).
-    Limpia registros anteriores antes de insertar.
-    """
+    periodo = normalizar(periodo)
     contents = await file.read()
 
     # Save physical file
@@ -358,11 +357,11 @@ async def upload_jovenes(
 
     # Register file
     pdf_file = PdfFile(
+        file_metadata={'periodo': periodo},
         filename=file.filename,
         mime=file.content_type,
         size_bytes=len(contents),
         status='processed',
-        file_metadata={}
     )
     db_session.add(pdf_file)
     db_session.flush()
@@ -382,8 +381,8 @@ async def upload_jovenes(
         raise HTTPException(status_code=400, detail=f"Error leyendo archivo: {str(e)}")
 
     # Clean previous data
-    registrar_corte(db_session, 'jovenes')
-    deleted = db_session.query(JovenRecomendacion).delete()
+    registrar_corte(db_session, 'jovenes', periodo)
+    deleted = consulta(db_session, JovenRecomendacion, periodo, exacto=True).delete(synchronize_session=False)
     print(f"[DEBUG JOVENES] Deleted {deleted} previous records")
 
     SKIP_NOMBRES = [
@@ -442,7 +441,10 @@ async def upload_jovenes(
         imported += 1
         print(f"[DEBUG IMPORT] Row {idx+1}: nombre={nombre} | estado_raw='{estado_raw}' | venc_raw='{venc_raw}' | norm={estado_norm}")
 
-    registrar_corte(db_session, 'jovenes')
+    if not imported:
+        db_session.rollback()
+        raise HTTPException(400, 'El archivo no contiene registros para importar.')
+    registrar_corte(db_session, 'jovenes', periodo)
     db_session.commit()
     print(f"[DEBUG JOVENES] Imported {imported}, skipped {skipped}")
 
@@ -455,7 +457,7 @@ async def upload_jovenes(
 
 
 @router.get('/kpi')
-async def kpi_jovenes_recomendacion(db_session: Session = Depends(db.get_db)):
+async def kpi_jovenes_recomendacion(db_session: Session = Depends(db.get_db), periodo: str = None):
     """
     Calcula KPI: Jóvenes con Recomendación.
 
@@ -463,7 +465,7 @@ async def kpi_jovenes_recomendacion(db_session: Session = Depends(db.get_db)):
     Potencial = todos (sin_estado + no_bautizado + vencida + cancelada + activa + vence_pronto)
     % = Real / Potencial * 100
     """
-    todos = db_session.query(JovenRecomendacion).all()
+    todos = consulta(db_session, JovenRecomendacion, periodo).all()
     if not todos:
         return {
             "indicador": "jovenes_recomendacion",
