@@ -118,6 +118,25 @@ class ImportacionConversosTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mapear_conversos(['Nombre', 'Sexo', 'Nombre de un familiar'])
 
+    def test_apellido_que_empieza_por_barrio(self):
+        resultado = self.importar(['Barrios Ana,20,M,,Activa,Norte,01/02/2026'])
+        self.assertEqual(resultado['total'], 1)
+
+    def test_pdf_divisiones_del_titulo_dentro_de_nombre(self):
+        table = SimpleNamespace(
+            extract=lambda: [['Nombre', None, 'Unidad'], ['Ana', None, 'Norte']],
+            rows=[
+                SimpleNamespace(cells=[(0, 0, 100, 20), None, (100, 0, 200, 20)]),
+                SimpleNamespace(bbox=(0, 20, 200, 40)),
+            ],
+        )
+        page = SimpleNamespace(
+            find_tables=lambda: [table],
+            crop=lambda box: SimpleNamespace(extract_text=lambda: 'Ana' if box[0] == 0 else 'Norte'),
+        )
+        df = _leer_pdf_conversos(SimpleNamespace(pages=[page]))
+        self.assertEqual(df.to_dict('records'), [{'Nombre': 'Ana', 'Unidad': 'Norte'}])
+
     def test_pdf_fila_fusionada_respeta_limites_de_unidad(self):
         # El extractor de tablas mezcla el nombre con la unidad; el texto físico
         # de cada columna mantiene el dato correcto, incluso con saltos de línea.

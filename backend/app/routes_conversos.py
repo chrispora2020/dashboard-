@@ -64,9 +64,16 @@ def _leer_pdf_conversos(pdf):
                 header_index = -1
                 current_columns = columnas
             else:
-                cells = table.rows[header_index].cells
-                if any(cell is None for cell in cells):
+                # Las divisiones del título pueden crear posiciones vacías
+                # dentro de una celda del encabezado que abarca varias columnas.
+                header = table.rows[header_index]
+                cells = [cell for cell in header.cells if cell is not None]
+                if not cells or any(a[2] != b[0] for a, b in zip(cells, cells[1:])):
                     raise ValueError('No se pudieron separar las columnas del PDF. Importe la lista en CSV o Excel.')
+                current_columns = [
+                    column for column, cell in zip(current_columns, header.cells)
+                    if cell is not None
+                ]
                 limites = [(cell[0], cell[2]) for cell in cells]
                 if columnas is not None and current_columns != columnas:
                     raise ValueError('Las columnas del PDF cambian entre páginas. Importe la lista en CSV o Excel.')
@@ -344,7 +351,7 @@ async def confirmar_importacion(
             # Saltar filas de encabezado, pie de tabla o resumen
             FILAS_IGNORAR = ['nombre', 'lista', 'recuento', 'total', 'subtotal', 'suma',
                              'count', 'header', 'encabezado', 'nombre preferencia', 'barrio']
-            if any(nombre_val.startswith(p) for p in FILAS_IGNORAR):
+            if not datos.get('fecha_confirmacion') and nombre_val.startswith(tuple(FILAS_IGNORAR)):
                 print(f"[DEBUG] Fila {idx+1} es encabezado/resumen ({nombre_val}), saltando")
                 continue
             # Saltar si el nombre contiene solo números (ej: "10", "168")
@@ -598,7 +605,7 @@ async def import_conversos_directo(
                     datos['nombre_preferencia'] = ' '.join(partes)
 
                 nombre_val = str(datos.get('nombre_preferencia', '')).strip().lower()
-                if any(nombre_val.startswith(p) for p in FILAS_IGNORAR):
+                if not datos.get('fecha_confirmacion') and nombre_val.startswith(tuple(FILAS_IGNORAR)):
                     continue
                 if nombre_val.replace('.', '').replace(',', '').isdigit():
                     continue
