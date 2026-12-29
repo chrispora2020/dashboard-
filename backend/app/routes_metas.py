@@ -63,7 +63,7 @@ class Plan(BaseModel):
     @root_validator(skip_on_failure=True)
     def validar(cls, values):
         metas = values['metas']
-        if set(metas) - {'visitas'} != INDICADORES:
+        if set(metas) - {'visitas', 'valientes'} != INDICADORES:
             raise ValueError('Revise los indicadores.')
         for key, item in metas.items():
             if key == 'visitas':

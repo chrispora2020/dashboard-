@@ -6,11 +6,14 @@ import { notificarImportacionConversos } from '../utils/conversos'
 import { getMinisteringSummary, MINISTERING_API_PATH, parseMinisteringText } from '../utils/ministering'
 import './cargas.css'
 import Visitas from './Visitas'
+import RevisionValientes from './RevisionValientes'
 import { iniciales } from '../utils/metas'
 
 const formatos = '.pdf,.csv,.xlsx,.xls'
 const listas = {
   conversos: ['Nuevos conversos', formatos, 'Solo se importan las confirmaciones del período seleccionado.'],
+  valientes: ['Valientes · Padrón de Primaria', '.pdf', 'Primero cargá el PDF con las imágenes de nombres y edades por unidad.'],
+  bautismosPrimaria: ['Valientes · Bautismos', '.pdf,.csv,.xlsx', 'Cruzá el padrón con la lista de bautizados por nombre, unidad y fecha de bautismo o confirmación.'],
   jovenes: ['Recomendaciones de jóvenes', formatos, 'Nombre, sexo, edad, estado, vencimiento y unidad.'],
   adultos: ['Recomendaciones de adultos', formatos, 'Nombre, estado, vencimiento y unidad.'],
   misioneros: ['Misioneros en el campo', formatos + ',.txt', 'Nombre, misión, inicio, término esperado y unidad.'],
@@ -20,6 +23,7 @@ const listas = {
 
 function detectar(nombre) {
   const texto = nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  if (/valientes?|primaria/.test(texto)) return /bautiz|bautism|confirmac/.test(texto) ? 'bautismosPrimaria' : 'valientes'
   if (texto.includes('converso')) return 'conversos'
   if (texto.includes('joven')) return 'jovenes'
   if (texto.includes('adult')) return 'adultos'
@@ -70,7 +74,7 @@ export default function ImportacionConversos({ token }) {
       <button disabled={ocupado} aria-pressed={manual} onClick={() => setManual(true)}>Visitas mensuales · Registro manual</button>
     </div>
     <div hidden={manual}>
-      <Cargas key={periodo} periodo={periodo} ocupado={ocupado} setOcupado={setOcupado} />
+      <Cargas key={periodo} periodo={periodo} token={token} ocupado={ocupado} setOcupado={setOcupado} />
     </div>
     {manual && <fieldset disabled={ocupado}><RegistroManual key={periodo} periodo={periodo} year={year}
       token={token} setOcupado={setOcupado} mesInicial={mesVisita} alCambiarMes={setMesVisita} /></fieldset>}
@@ -133,7 +137,8 @@ function RegistroManual({ periodo, year, token, setOcupado, mesInicial, alCambia
   </fieldset>
 }
 
-function Cargas({ periodo, ocupado, setOcupado }) {
+function Cargas({ periodo, token, ocupado, setOcupado }) {
+  const [revision, setRevision] = useState(null)
   const [archivos, setArchivos] = useState({})
   const [lote, setLote] = useState([])
   const [mensajes, setMensajes] = useState({})
@@ -160,6 +165,15 @@ function Cargas({ periodo, ocupado, setOcupado }) {
 
   async function importar(tipo, archivo) {
     const config = { params: { periodo } }
+    if (tipo === 'valientes') {
+      if (!/\.pdf$/i.test(archivo.name)) throw new Error('Seleccioná un PDF de Valientes.')
+      const { leerValientes } = await import('../utils/leerValientes')
+      const paginas = await leerValientes(archivo, texto => mensaje(tipo, { texto }))
+      const resultado = await new Promise(resolve => setRevision({ paginas, resolve }))
+      setRevision(null)
+      if (!resultado) throw new Error('Revisión cancelada. No se guardaron cambios.')
+      return resultado.total + ' valientes · ' + resultado.unidades + ' unidades'
+    }
     if (tipo === 'ministracion') {
       const text = archivo ? await archivo.text() : texto
       if (!text.trim()) throw new Error('El texto está vacío.')
@@ -169,6 +183,13 @@ function Cargas({ periodo, ocupado, setOcupado }) {
     }
     const fd = new FormData()
     fd.append('file', archivo)
+    if (tipo === 'bautismosPrimaria') {
+      const { data } = await axios.post(API_BASE + '/api/valientes/bautismos', fd, {
+        ...config, headers: { Authorization: 'Bearer ' + token }
+      })
+      return data.total + ' bautismos verificados' + (data.revisar.length
+        ? ' · Revisar filas de datos: ' + data.revisar.join(', ') : '')
+    }
     const ruta = tipo === 'conversos' ? 'conversos/import' : tipo + '/upload'
     const { data } = await axios.post(API_BASE + '/api/' + ruta, fd, config)
     if (tipo === 'conversos') notificarImportacionConversos(data)
@@ -180,7 +201,8 @@ function Cargas({ periodo, ocupado, setOcupado }) {
   }
 
   async function procesar(individual) {
-    const pendientes = individual ? [archivos[individual]] : lote
+    const pendientes = individual ? [archivos[individual]] : [...lote].sort((a, b) =>
+      Number(detectar(a.name) === 'bautismosPrimaria') - Number(detectar(b.name) === 'bautismosPrimaria'))
     const tipos = new Set()
     setOcupado(true)
     if (!individual) setResultados([])
@@ -201,7 +223,11 @@ function Cargas({ periodo, ocupado, setOcupado }) {
           resultado = { error: true, texto: typeof detalle === 'string' ? detalle : error.message }
         }
         if (tipo) mensaje(tipo, resultado)
-        if (!individual) setResultados(prev => [...prev, { ...resultado, nombre: archivo.name }])
+        if (!individual) setResultados(prev => {
+          const actualizados = [...prev]
+          actualizados[lote.indexOf(archivo)] = resultado
+          return actualizados
+        })
       }
     } finally {
       setOcupado(false)
@@ -209,6 +235,8 @@ function Cargas({ periodo, ocupado, setOcupado }) {
   }
 
   return <fieldset disabled={ocupado}>
+    {revision && <RevisionValientes paginas={revision.paginas} token={token} periodo={periodo}
+      cerrar={() => revision.resolve(null)} confirmar={revision.resolve} />}
     <section className="cargas-lote">
       <div><h2>Carga masiva · {periodo}</h2>
         <p>Un archivo por tipo. Incluí el tipo de lista en el nombre. Cada carga reemplaza los datos del período elegido.</p></div>
@@ -237,7 +265,7 @@ function Cargas({ periodo, ocupado, setOcupado }) {
                 mensaje(tipo, null)
               }} />
             <button disabled={(!archivo && !(ministerio && texto.trim())) || (ministerio && leyendo)}
-              onClick={() => procesar(tipo)}>{ministerio ? 'Guardar' : 'Importar'}</button>
+              onClick={() => procesar(tipo)}>{ministerio ? 'Guardar' : tipo === 'valientes' ? 'Revisar' : 'Importar'}</button>
           </div>
           <small>{aceptar.replaceAll('.', '').replaceAll(',', ' · ').toUpperCase()}</small>
           {tipo === 'asistencia' && asistencia && !estado?.error && <details>

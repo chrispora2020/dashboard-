@@ -1,6 +1,7 @@
 import { getMinisteringSummary } from './ministering.js'
 
 export const indicadores = {
+  valientes: ['Valientes de Primaria · Bautizados', '', ''],
   bautismos_conversos: ['Bautismos de conversos', 168, ''],
   conversos_recomendacion: ['Conversos con recomendación', 100, '%'],
   conversos_ordenados: ['Conversos ordenados', 100, '%'],
@@ -15,7 +16,7 @@ export const baseManual = ['bautismos_conversos', 'misioneros', 'asistencia']
 
 export const iniciales = Object.fromEntries(Object.entries(indicadores).map(
   ([id, [, meta, unit]]) => [id, { meta, unit }]
-))
+).filter(([, valor]) => valor.meta !== ''))
 
 export function medir(meta, registro) {
   if (meta.unit && registro?.promedio != null) {

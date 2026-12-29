@@ -2,6 +2,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from . import init_db
+from .routes_valientes import router as valientes_router
 from .routes_metas import router as metas_router
 from .routes_auth import router as auth_router
 from .routes_files import router as files_router
@@ -55,6 +56,7 @@ app.include_router(metas_router, prefix="/api")
 app.include_router(files_router, prefix="/api/files")
 app.include_router(internal_router, prefix="/api/internal")
 app.include_router(conversos_router, prefix="/api")
+app.include_router(valientes_router, prefix="/api")
 app.include_router(kpis_router, prefix="/api")
 app.include_router(jovenes_router, prefix="/api")
 app.include_router(adultos_router, prefix="/api")

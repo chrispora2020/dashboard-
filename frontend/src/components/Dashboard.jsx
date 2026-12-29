@@ -10,6 +10,7 @@ import DetalleConversos from './DetalleConversos'
 import DetalleRecomendaciones from './DetalleRecomendaciones'
 import RecomendacionesUnidad from './RecomendacionesUnidad'
 import Visitas from './Visitas'
+import Valientes from './Valientes'
 import DetallePanel from './DetallePanel'
 import { getMinisteringSummary, MINISTERING_API_PATH, MINISTERING_STORAGE_KEY, parseMinisteringText } from '../utils/ministering'
 
@@ -39,6 +40,7 @@ function writeCachedJSON(key, value) {
 export default function Dashboard({ token }) {
 
   const [datosKpis, setKpis] = useState([])
+  const [valientes, setValientes] = useState(null)
   const [loading, setLoading] = useState(true)
   const kpiRequest = useRef(0)
   const [listaConversos, setListaConversos] = useState(null)
@@ -106,6 +108,7 @@ export default function Dashboard({ token }) {
     })
   }))
   const otros = {
+    ...(valientes && metas.valientes ? { valientes: medir(metas.valientes, valientes) } : {}),
     jovenes: medir(metas.jovenes, kpiJovenes),
     adultos: medir(metas.adultos, kpiAdultos),
     misioneros: medir(metas.misioneros, kpiMisioneros),
@@ -176,12 +179,14 @@ export default function Dashboard({ token }) {
       }
     }
     setKpiJovenes(null)
+    setValientes(null)
     setKpiAdultos(null)
     setKpiMisioneros(null)
     setKpiAsistencia(null)
     setMinisteringRawText('')
     function actualizar() {
       cargar('/api/jovenes/kpi', KPI_JOVENES_STORAGE_KEY, setKpiJovenes)
+      cargar('/api/valientes/kpi', 'dashboard_valientes', setValientes)
       cargar('/api/adultos/kpi', KPI_ADULTOS_STORAGE_KEY, setKpiAdultos)
       cargar('/api/misioneros/kpi', KPI_MISIONEROS_STORAGE_KEY, setKpiMisioneros)
       cargar('/api/asistencia/kpi', KPI_ASISTENCIA_STORAGE_KEY, mostrarAsistencia)
@@ -682,6 +687,8 @@ export default function Dashboard({ token }) {
             )}
           </div>
 
+          <Valientes key={'valientes-' + periodoActual} periodo={periodoActual} resumen={valientes}
+            metricas={otros.valientes} token={token} />
           {plan?.year === year && <Visitas tarjeta key={periodoActual} plan={plan} periodo={periodoActual} token={token}
             mesInicial={Number(params.get('mes'))}
             actualizar={visitas => setPlan(prev => prev?.year === year ? { ...prev, visitas } : prev)} />}

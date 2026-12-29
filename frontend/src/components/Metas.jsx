@@ -12,10 +12,10 @@ const mensaje = error => typeof error.response?.data?.detail === 'string'
 
 async function resultados(year) {
   const paths = ['kpis/resumen', 'jovenes/kpi', 'adultos/kpi',
-    'misioneros/kpi', 'asistencia/kpi', MINISTERING_API_PATH.slice(5)]
+    'misioneros/kpi', 'asistencia/kpi', MINISTERING_API_PATH.slice(5), 'valientes/kpi']
   const responses = await Promise.allSettled(paths.map(path => axios.get(API_BASE + '/api/' + path, { params: { periodo: year } })))
-  const [resumen, jovenes, adultos, misioneros, asistencia, texto] = responses.map(r => r.value?.data)
-  const registros = { jovenes, adultos, misioneros, asistencia }
+  const [resumen, jovenes, adultos, misioneros, asistencia, texto, valientes] = responses.map(r => r.value?.data)
+  const registros = { jovenes, adultos, misioneros, asistencia, valientes }
   if (texto?.text) registros.ministracion = entrevistas(parseMinisteringText(texto.text))
   for (const item of resumen?.indicadores || []) {
     registros[item.indicador_id] = item.indicador_id === 'bautismos_conversos' ? { real: item.real } : item
@@ -70,7 +70,7 @@ export default function Metas({ token, onExpired }) {
     try {
       const { version, metas, unidades } = plan
       const { data } = await axios.put(api + destino, {
-        version, metas,
+        version, metas: Object.fromEntries(Object.entries(metas).filter(([, m]) => m.meta !== '')),
         unidades: Object.fromEntries(Object.entries(unidades).filter(([, valor]) => valor !== ''))
       }, { headers: { Authorization: 'Bearer ' + token } })
       setPlan({ ...plan, version: data.version })
@@ -89,7 +89,7 @@ export default function Metas({ token, onExpired }) {
   }
 
   function cambiar(id, campos) {
-    editar({ metas: { ...plan.metas, [id]: { ...plan.metas[id], ...campos } } })
+    editar({ metas: { ...plan.metas, [id]: { unit: '', ...plan.metas[id], ...campos } } })
   }
 
   function sugerencia(valor, aplicar) {
@@ -136,7 +136,7 @@ export default function Metas({ token, onExpired }) {
         <section>
           <h2>Indicadores generales</h2>
           {Object.entries(indicadores).map(([id, [nombre]]) => {
-            const meta = plan.metas[id]
+            const meta = plan.metas[id] || { unit: '', meta: '' }
             const dato = plan.datos[id]
             return <div className="meta-fila" key={id}>
               <div><strong>{nombre}</strong>
@@ -150,7 +150,7 @@ export default function Metas({ token, onExpired }) {
                 }}>
                 <option value="">Cantidad</option><option value="%">Porcentaje</option>
               </select>
-              <label>Meta {meta.unit}<input aria-label={'Meta de ' + nombre} required type="number" min="1"
+              <label>Meta {meta.unit}<input aria-label={'Meta de ' + nombre} required={id !== 'valientes' || !!meta.unit} type="number" min="1"
                 max={meta.unit ? 100 : 10000000} value={meta.meta}
                 onChange={e => cambiar(id, { meta: numero(e) })} /></label>
               {meta.unit && baseManual.includes(id) && <label>Base del 100 %

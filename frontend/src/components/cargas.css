@@ -38,3 +38,13 @@
 .cargas-modo button[aria-pressed=false] { background: white; color: var(--brand); border: 1px solid #ccd6ea; }
 .visitas input[type=checkbox] { width: 19px; height: 19px; accent-color: #087452; vertical-align: middle; cursor: pointer; }
 .visitas .detalle-units td { padding: 6px 8px 6px 0; white-space: nowrap; }
+.revision-valientes { border: 0; padding: 0; min-width: 0; }
+.revision-valientes input, .revision-valientes select, .revision-valientes button { padding: 8px; border-radius: 8px; border: 1px solid var(--line); max-width: 100%; font: inherit; }
+.revision-valientes button { background: #edf2ff; color: var(--brand); margin: 4px; }
+.revision-valientes > button:last-child { background: var(--brand); color: white; }
+.revision-valientes [role=alert] { color: #b42318; }
+.revision-columnas { display: grid; grid-template-columns: 40% 1fr; gap: 16px; margin-top: 16px; }
+.revision-columnas img, .revision-columnas td input { width: 100%; }
+.revision-columnas input[type=number] { width: 66px; }
+.revision-columnas td { padding: 4px 2px; }
+@media(max-width: 760px) { .revision-columnas { grid-template-columns: minmax(0, 1fr); } }

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import './detalle.css'
 import KPIProgress from './KPIProgress'
 
-export default function DetallePanel({ title, subtitle = 'Detalle del indicador', onClose, children, metrics }) {
+export default function DetallePanel({ title, subtitle = 'Detalle del indicador', onClose, children, metrics, mostrarPie = true }) {
   const dialogRef = useRef(null)
   const titleId = useId()
 
@@ -55,7 +55,7 @@ export default function DetallePanel({ title, subtitle = 'Detalle del indicador'
         </header>
         {metrics && <div className="detalle-panel__metrics"><KPIProgress {...metrics} /></div>}
         <div className="detalle-panel__body">{children}</div>
-        <footer className="detalle-panel__footer"><span>Tu lugar en el dashboard se conserva</span><button type="button" className="detalle-back" onClick={onClose}>Volver al dashboard</button></footer>
+        {mostrarPie && <footer className="detalle-panel__footer"><span>Tu lugar en el dashboard se conserva</span><button type="button" className="detalle-back" onClick={onClose}>Volver al dashboard</button></footer>}
       </div>
     </dialog>, document.body
   )
