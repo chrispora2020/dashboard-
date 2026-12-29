@@ -6,7 +6,9 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import API_BASE from '../config'
 import KPICard from './KPICard'
 import DetalleConversos from './DetalleConversos'
+import DetalleRecomendaciones from './DetalleRecomendaciones'
 import RecomendacionesUnidad from './RecomendacionesUnidad'
+import Visitas from './Visitas'
 import DetallePanel from './DetallePanel'
 import { getMinisteringSummary, MINISTERING_API_PATH, MINISTERING_STORAGE_KEY, parseMinisteringText } from '../utils/ministering'
 
@@ -33,7 +35,7 @@ function writeCachedJSON(key, value) {
   }
 }
 
-export default function Dashboard() {
+export default function Dashboard({ token }) {
 
   const [datosKpis, setKpis] = useState([])
   const [loading, setLoading] = useState(true)
@@ -426,6 +428,7 @@ export default function Dashboard() {
             />
             {detalleJovenesOpen && (
               <DetallePanel title="Jóvenes con Recomendación" metrics={{ ...otros.jovenes, pendientes: Math.max(0, kpiJovenes.potencial - kpiJovenes.real)  }} onClose={() => setDetalleJovenesOpen(false)}>
+                <DetalleRecomendaciones kpi={kpiJovenes} meta={metas.jovenes} year={year} />
                 <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
                   {[
                     { label:'Activas',        key:'activa',       bg:'#dcfce7', color:'#166534' },
@@ -482,6 +485,7 @@ export default function Dashboard() {
             />
             {detalleAdultosOpen && (
               <DetallePanel title="Adultos con Recomendación" metrics={{ ...otros.adultos, pendientes: Math.max(0, kpiAdultos.potencial - kpiAdultos.real)  }} onClose={() => setDetalleAdultosOpen(false)}>
+                <DetalleRecomendaciones kpi={kpiAdultos} meta={metas.adultos} year={year} />
                 <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
                   {[
                     { label:'Activas',       key:'activa',       bg:'#dcfce7', color:'#166534' },
@@ -714,6 +718,10 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {plan?.year === year && <div style={styles.info}>
+        <Visitas key={periodoActual} plan={plan} periodo={periodoActual} token={token}
+          actualizar={visitas => setPlan(prev => prev?.year === year ? { ...prev, visitas } : prev)} />
+      </div>}
       {plan?.year === year && plan.historial && <div style={styles.info}>
         <RecomendacionesUnidad historial={plan.historial} metas={metas} year={year} destino={year} />
       </div>}

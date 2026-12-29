@@ -106,7 +106,7 @@ export default function App() {
 
         <main className="app-content">
         <Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<Dashboard token={canManageLists ? user.session?.token : null} />} />
           <Route path="/metas" element={canManageLists ? <Metas token={user.session?.token} onExpired={handleLogout} /> : <Navigate to="/" replace />} />
           <Route
             path="/upload"

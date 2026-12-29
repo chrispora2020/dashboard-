@@ -30,6 +30,7 @@ export default function Metas({ token, onExpired }) {
   const [ocupado, setOcupado] = useState(false)
   const [plan, setPlan] = useState(null)
   const [unidad, setUnidad] = useState('')
+  const [nuevaVisita, setNuevaVisita] = useState('')
   const proponer = diciembre && destino === year + 1
   const referencia = Math.max(2026, destino - 1)
   const proyectar = destino > referencia
@@ -51,7 +52,10 @@ export default function Metas({ token, onExpired }) {
       nombres.delete('Sin unidad registrada')
       const generales = Object.fromEntries(Object.entries(origen.metas).map(([id, meta]) =>
         [id, { ...meta, unidades: {}, aumentos: {} }]))
-      setPlan({ version, metas: { ...iniciales, ...generales, ...metas }, datos, historial: origen.historial,
+      generales.visitas = origen.metas.visitas || { meta: 100, unit: '%', unidades: {} }
+      const disponibles = new Set([...nombres, ...Object.keys(generales.visitas.unidades),
+        ...Object.keys(metas.visitas?.unidades || {})])
+      setPlan({ version, disponibles: [...disponibles].sort(), metas: { ...iniciales, ...generales, ...metas }, datos, historial: origen.historial,
         reales: origen.reales, unidades: Object.fromEntries([...nombres].sort().map(nombre =>
           [nombre, unidades[nombre] ?? ''])) })
       setEstado('')
@@ -96,6 +100,13 @@ export default function Metas({ token, onExpired }) {
 
   const suma = Object.values(plan?.unidades || {}).reduce((a, b) => a + Number(b), 0)
   const bautismos = plan?.metas.bautismos_conversos
+  const asignadas = plan?.metas.visitas.unidades || {}
+  function asignarVisita(nombre, incluir) {
+    const unidades = { ...asignadas }
+    if (incluir) unidades[nombre] = 100
+    else delete unidades[nombre]
+    cambiar('visitas', { unidades })
+  }
   const aumentos = bautismos?.aumentos || {}
   const propuestas = {}
   if (proyectar && plan) {
@@ -185,6 +196,29 @@ export default function Metas({ token, onExpired }) {
               suma < general ? ' · Faltan ' + (general - suma) : ' · Excedente de ' + (suma - general))}</p>
           {suma > 0 && <button type="button" disabled={!!bautismos.unit}
             onClick={() => cambiar('bautismos_conversos', { meta: suma })}>Usar suma como meta general</button>}
+        </section>
+        <section>
+          <h2>Visitas mensuales del obispado y la presidencia de rama</h2>
+          <p>Meta del 100 % · Una visita por mes a Primaria, una a Mujeres Jóvenes y una a las clases de Jóvenes Adultos. Son 36 visitas por unidad al año.</p>
+          <button type="button" onClick={() => cambiar('visitas', {
+            unidades: Object.fromEntries(plan.disponibles.map(nombre => [nombre, 100]))
+          })}>Asignar a todas las unidades</button>
+          <div className="visitas-lista">
+            {plan.disponibles.map(nombre => <label key={nombre}>
+              <input type="checkbox" checked={Object.hasOwn(asignadas, nombre)}
+                onChange={e => asignarVisita(nombre, e.target.checked)} />{nombre}
+            </label>)}
+          </div>
+          <input placeholder="Nombre de la unidad" aria-label="Nueva unidad para visitas"
+            maxLength={200} value={nuevaVisita} onChange={e => setNuevaVisita(e.target.value)} />
+          <button type="button" disabled={!nuevaVisita.trim() || plan.disponibles.includes(nuevaVisita.trim())}
+            onClick={() => {
+              const nombre = nuevaVisita.trim()
+              editar({ disponibles: [...plan.disponibles, nombre].sort(), metas: { ...plan.metas,
+                visitas: { ...plan.metas.visitas, unidades: { ...asignadas, [nombre]: 100 } } } })
+              setNuevaVisita('')
+            }}>Agregar unidad para visitas</button>
+          <p>{Object.keys(asignadas).length} unidades · {Object.keys(asignadas).length * 3} visitas mensuales en la estaca</p>
         </section>
         <RecomendacionesUnidad historial={plan.historial} metas={plan.metas} year={year}
           destino={destino} cambiar={cambiar} proponer={proponer} />

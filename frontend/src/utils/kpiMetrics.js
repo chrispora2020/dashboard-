@@ -9,3 +9,19 @@ export function getKpiMetrics({ actual = 0, potencial, meta = 0, unit = '' }) {
     estado: avance >= 90 ? 'success' : avance >= 50 ? 'progress' : 'attention' }
 }
 export const formatKpi = value => new Intl.NumberFormat('es-UY', { maximumFractionDigits: 1 }).format(value ?? 0)
+export function recomendacionesPorUnidad(personas, metas = {}) {
+  const filas = new Map()
+  function fila(unidad) {
+    if (!filas.has(unidad)) filas.set(unidad, { unidad, real: 0, potencial: 0 })
+    return filas.get(unidad)
+  }
+  for (const unidad of Object.keys(metas)) fila(unidad)
+  for (const [estado, lista] of Object.entries(personas || {})) {
+    for (const persona of lista || []) {
+      const registro = fila(persona.unidad?.trim() || 'Sin unidad registrada')
+      registro.potencial++
+      if (estado === 'activa' || estado === 'vence_pronto') registro.real++
+    }
+  }
+  return [...filas.values()].sort((a, b) => b.real - a.real || a.unidad.localeCompare(b.unidad, 'es'))
+}
