@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { iniciales, medir, sugerir, entrevistas } from './metas.js'
+import { iniciales, medir, sugerir, entrevistas, proponerBautismos } from './metas.js'
+
+test('proyecta cada unidad desde su resultado con un aumento editable', () => {
+  assert.equal(proponerBautismos(35), 40)
+  assert.equal(proponerBautismos(17), 20)
+  assert.equal(proponerBautismos(16), 18)
+  assert.equal(proponerBautismos(35, 20), 42)
+  assert.equal(proponerBautismos(35, 0), 35)
+  assert.equal(proponerBautismos(0), null)
+})
 
 test('crecimiento de bautismos general y para unidades pequeñas', () => {
   assert.equal(sugerir(iniciales.bautismos_conversos, { real: 123 }), 130)

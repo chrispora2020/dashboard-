@@ -30,6 +30,10 @@ function resolveStoredUser() {
 
   try {
     const parsedUser = JSON.parse(storedUser)
+    if (storedRole === ROLE_PRESIDENCIA &&
+        (!parsedUser?.session?.token || !(parsedUser.session.exp * 1000 > Date.now()))) {
+      return null
+    }
 
     if (parsedUser?.name || parsedUser?.email || parsedUser?.role) {
       return {
@@ -42,6 +46,7 @@ function resolveStoredUser() {
     console.error('No fue posible leer el usuario guardado, se reiniciará la sesión.', error)
   }
 
+  if (storedRole === ROLE_PRESIDENCIA) return null
   return {
     role: storedRole,
     name: storedName || (storedRole === ROLE_PRESIDENCIA ? 'Presidencia' : 'Consejo'),
@@ -102,7 +107,7 @@ export default function App() {
         <main className="app-content">
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/metas" element={canManageLists ? <Metas /> : <Navigate to="/" replace />} />
+          <Route path="/metas" element={canManageLists ? <Metas token={user.session?.token} onExpired={handleLogout} /> : <Navigate to="/" replace />} />
           <Route
             path="/upload"
             element={canManageLists ? <Upload /> : <Navigate to="/" replace />}

@@ -12,9 +12,10 @@ function resultado(dato) {
 export default function RecomendacionesUnidad({ historial, metas, year, destino, cambiar, proponer }) {
   const [grupo, setGrupo] = useState('conversos_recomendacion')
   const cortes = historial?.[grupo] || {}
-  const anteriores = Object.keys(cortes).map(Number).filter(y => y < year).sort((a, b) => b - a)
+  const anteriores = Object.keys(cortes).map(Number).filter(y => y >= 2026 && y < year).sort((a, b) => b - a)
   const [seleccion, setSeleccion] = useState(null)
-  const anterior = anteriores.includes(seleccion) ? seleccion : anteriores[0] ?? year - 1
+  const anterior = anteriores.includes(seleccion) ? seleccion : anteriores[0]
+  const periodos = anterior ? [anterior, year] : [year]
   const meta = metas[grupo]
   const objetivos = meta.unidades || {}
   const nombres = [...new Set([
@@ -47,7 +48,7 @@ export default function RecomendacionesUnidad({ historial, metas, year, destino,
       <table className="detalle-units">
         <thead><tr>
           <th>Unidad</th>
-          {[anterior, year].map(y => <th key={y}>{y}<small>{cortes[y]?.fecha?.split('-').reverse().join('/')}</small></th>)}
+          {periodos.map(y => <th key={y}>{y}<small>{cortes[y]?.fecha?.split('-').reverse().join('/')}</small></th>)}
           <th>Meta {destino} {meta.unit || '(cantidad)'}</th>
           {proponer && <th>Propuesta</th>}
         </tr></thead>
@@ -57,7 +58,7 @@ export default function RecomendacionesUnidad({ historial, metas, year, destino,
           const valor = objetivos[nombre]
           const propuesta = sugerir(meta, dato)
           return <tr key={nombre}>
-            <td>{nombre}</td><td>{resultado(previo)}</td><td>{resultado(dato)}</td>
+            <td>{nombre}</td>{anterior && <td>{resultado(previo)}</td>}<td>{resultado(dato)}</td>
             <td>{cambiar && nombre !== 'Sin unidad registrada'
               ? <input aria-label={'Meta de ' + nombre} type="number" min="1" max={meta.unit ? 100 : 10000000}
                   value={valor ?? ''} onChange={e => asignar(nombre, e.target.value)} />

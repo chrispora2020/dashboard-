@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { useEffect, useState } from 'react'
 import API_BASE from '../config'
-import { baseManual, calendario, entrevistas, indicadores, iniciales, sugerir } from '../utils/metas'
+import { baseManual, calendario, entrevistas, indicadores, iniciales, proponerBautismos, sugerir } from '../utils/metas'
 import { MINISTERING_API_PATH, parseMinisteringText } from '../utils/ministering'
 import './metas.css'
 import RecomendacionesUnidad from './RecomendacionesUnidad'
@@ -23,25 +23,24 @@ async function resultados(year) {
   return registros
 }
 
-export default function Metas() {
+export default function Metas({ token, onExpired }) {
   const { year, diciembre } = calendario()
-  const [clave, setClave] = useState('')
-  const [autorizado, setAutorizado] = useState(false)
-  const [destino, setDestino] = useState(year)
+  const [destino, setDestino] = useState(diciembre ? year + 1 : year)
   const [estado, setEstado] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [plan, setPlan] = useState(null)
   const [unidad, setUnidad] = useState('')
   const proponer = diciembre && destino === year + 1
+  const referencia = Math.max(2026, destino - 1)
+  const proyectar = destino > referencia
 
   useEffect(() => {
-    if (!autorizado) return
     let activo = true
     setPlan(null)
     setEstado('Cargando metas…')
     Promise.all([
       axios.get(api + destino),
-      destino === year ? null : axios.get(api + year),
+      destino === referencia ? null : axios.get(api + referencia),
       proponer ? resultados(year) : {}
     ]).then(([guardado, actual, datos]) => {
       if (!activo) return
@@ -51,33 +50,30 @@ export default function Metas() {
         ...Object.keys(unidades), ...Object.keys(guardado.data.reales)])
       nombres.delete('Sin unidad registrada')
       const generales = Object.fromEntries(Object.entries(origen.metas).map(([id, meta]) =>
-        [id, { ...meta, unidades: {} }]))
+        [id, { ...meta, unidades: {}, aumentos: {} }]))
       setPlan({ version, metas: { ...iniciales, ...generales, ...metas }, datos, historial: origen.historial,
         reales: origen.reales, unidades: Object.fromEntries([...nombres].sort().map(nombre =>
           [nombre, unidades[nombre] ?? ''])) })
       setEstado('')
     }).catch(error => { if (activo) setEstado(mensaje(error)) })
     return () => { activo = false }
-  }, [autorizado, destino, proponer, year])
+  }, [destino, proponer, referencia, year])
 
   async function enviar(event) {
     event.preventDefault()
     setOcupado(true)
     setEstado('')
     try {
-      if (!autorizado) {
-        await axios.post(api + 'acceso', { clave })
-        setAutorizado(true)
-      } else {
-        const { version, metas, unidades } = plan
-        const { data } = await axios.put(api + destino, { clave, version, metas,
-          unidades: Object.fromEntries(Object.entries(unidades).filter(([, valor]) => valor !== '')) })
-        setPlan({ ...plan, version: data.version })
-        setEstado('Metas de ' + destino + ' guardadas.')
-      }
+      const { version, metas, unidades } = plan
+      const { data } = await axios.put(api + destino, {
+        version, metas,
+        unidades: Object.fromEntries(Object.entries(unidades).filter(([, valor]) => valor !== ''))
+      }, { headers: { Authorization: 'Bearer ' + token } })
+      setPlan({ ...plan, version: data.version })
+      setEstado('Metas de ' + destino + ' guardadas.')
     } catch (error) {
       setEstado(mensaje(error))
-      if (error.response?.status === 403) setAutorizado(false)
+      if ([401, 403].includes(error.response?.status)) onExpired()
     } finally {
       setOcupado(false)
     }
@@ -100,17 +96,19 @@ export default function Metas() {
 
   const suma = Object.values(plan?.unidades || {}).reduce((a, b) => a + Number(b), 0)
   const bautismos = plan?.metas.bautismos_conversos
+  const aumentos = bautismos?.aumentos || {}
+  const propuestas = {}
+  if (proyectar && plan) {
+    for (const nombre of Object.keys(plan.unidades)) {
+      const valor = proponerBautismos(plan.reales[nombre], aumentos[nombre])
+      if (valor != null) propuestas[nombre] = valor
+    }
+  }
+  const totalPropuesto = Object.values(propuestas).reduce((a, b) => a + b, 0)
   const general = bautismos?.unit ? Math.ceil(bautismos.meta * bautismos.base / 100) : bautismos?.meta
   return <form className="metas" onSubmit={enviar}>
     <span className="page-eyebrow">PRESIDENCIA</span>
     <h1>Metas anuales</h1>
-    {!autorizado ? <section>
-      <label>Clave de Presidencia para gestionar metas
-        <input type="password" autoComplete="current-password" required value={clave}
-          onChange={e => setClave(e.target.value)} />
-      </label>
-      <button disabled={ocupado}>Acceder</button>
-    </section> : <>
       <label>Año del plan
         <select disabled={ocupado} value={destino} onChange={e => {
           if (estado === 'Cambios sin guardar' && !window.confirm('¿Descartar cambios sin guardar?')) return
@@ -120,9 +118,9 @@ export default function Metas() {
         </select>
       </label>
       {proponer ? <aside><strong>Propuestas para {destino}</strong>
-        <p>Tomamos los resultados disponibles de {year} y las últimas listas cargadas. Sugerimos un 6 % más, con un mínimo de una persona adicional, o hasta 4 puntos porcentuales más según la distancia al 100 %.</p>
+        <p>Usamos los resultados disponibles de {year}. En bautismos, la propuesta general suma las propuestas por unidad. Para los demás indicadores sugerimos un 6 % más o hasta 4 puntos porcentuales adicionales.</p>
         <p>Elegí las propuestas que quieras usar y guardá el plan.</p></aside>
-        : <p>En diciembre, elegí el año siguiente para ver propuestas basadas en los resultados del año en curso.</p>}
+        : <p>Podés proyectar los bautismos del año siguiente con los resultados actuales. Las demás propuestas se habilitan en diciembre.</p>}
       {plan && <fieldset disabled={ocupado}>
         <section>
           <h2>Indicadores generales</h2>
@@ -147,23 +145,34 @@ export default function Metas() {
               {meta.unit && baseManual.includes(id) && <label>Base del 100 %
                 <input type="number" required min="1" max="10000000" value={meta.base ?? ''}
                   onChange={e => cambiar(id, { base: numero(e) })} /></label>}
-              {sugerencia(sugerir(meta, dato), valor => cambiar(id, { meta: valor }))}
+              {sugerencia(id === 'bautismos_conversos' && !meta.unit ? totalPropuesto || null : sugerir(meta, dato),
+                valor => cambiar(id, { meta: valor }))}
             </div>
           })}
         </section>
         <section>
           <h2>Bautismos por unidad</h2>
-          <p>Las metas individuales se expresan en personas. Dejá vacío para quitar una meta.</p>
+          {proyectar && <p>Aplicá un aumento al resultado de {referencia}. La propuesta se redondea a personas enteras. Podés ajustar cada meta antes de guardar.</p>}
           {Object.entries(plan.unidades).map(([nombre, valor]) => {
             const real = plan.reales[nombre] || 0
             const asignar = cantidad => editar({ unidades: { ...plan.unidades, [nombre]: cantidad } })
             return <div className="meta-fila" key={nombre}>
-              <strong>{nombre}</strong><span>{year} · {real}</span>
-              <label>Meta<input aria-label={'Bautismos de ' + nombre} type="number" min="1" max="10000000"
+              <strong>{nombre}</strong><span>{referencia} · {real}</span>
+              {proyectar && real > 0 && <label>Aumento %
+                <input type="number" min="0" max="100" step="0.01" required aria-label={'Aumento de ' + nombre}
+                  value={aumentos[nombre] ?? 15}
+                  onChange={e => cambiar('bautismos_conversos', { aumentos: { ...aumentos, [nombre]: numero(e) } })} />
+              </label>}
+              <label>Meta {destino}<input aria-label={'Bautismos de ' + nombre} type="number" min="1" max="10000000"
                 value={valor} onChange={e => asignar(numero(e))} /></label>
-              {sugerencia(real ? sugerir(iniciales.bautismos_conversos, { real }) : 1, asignar)}
+              {propuestas[nombre] && <button type="button" className="propuesta"
+                onClick={() => asignar(propuestas[nombre])}>Usar {propuestas[nombre]}</button>}
             </div>
           })}
+          {totalPropuesto > 0 && <p><button type="button" className="propuesta"
+            onClick={() => editar({ unidades: { ...plan.unidades, ...propuestas } })}>
+            Aplicar propuestas por unidad · {totalPropuesto} bautismos
+          </button></p>}
           <input placeholder="Nombre de la unidad" aria-label="Nueva unidad" value={unidad} maxLength={200}
             onChange={e => setUnidad(e.target.value)} />
           <button type="button" disabled={!unidad.trim() || Object.hasOwn(plan.unidades, unidad.trim())}
@@ -181,7 +190,6 @@ export default function Metas() {
           destino={destino} cambiar={cambiar} proponer={proponer} />
         <button>Guardar metas de {destino}</button>
       </fieldset>}
-    </>}
     <p role="status">{estado}</p>
   </form>
 }

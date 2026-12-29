@@ -1,17 +1,16 @@
-import os
-import secrets
 from datetime import date
 from typing import Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel, SecretStr, conint, constr, root_validator
+from pydantic import BaseModel, confloat, conint, constr, root_validator
 from sqlalchemy import Column, Integer, JSON, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import Base, get_db
 from .models import PersonaConverso
-from .historial_recomendaciones import GRUPOS, historial
+from .sesion_presidencia import exigir_presidencia
+from .historial_recomendaciones import CierreBautismos, GRUPOS, historial
 
 router = APIRouter(prefix='/metas')
 INDICADORES = {
@@ -31,17 +30,14 @@ class PlanAnual(Base):
 
 
 class Meta(BaseModel):
+    aumentos: Dict[constr(strip_whitespace=True, min_length=1, max_length=200), confloat(ge=0, le=100)] = {}
     unit: Literal['', '%']
     meta: Cantidad
     base: Optional[Cantidad] = None
     unidades: Dict[constr(strip_whitespace=True, min_length=1, max_length=200), Cantidad] = {}
 
 
-class Acceso(BaseModel):
-    clave: SecretStr
-
-
-class Plan(Acceso):
+class Plan(BaseModel):
     version: conint(strict=True, ge=0)
     metas: Dict[str, Meta]
     unidades: Dict[constr(strip_whitespace=True, min_length=1, max_length=200), Cantidad]
@@ -63,16 +59,6 @@ class Plan(Acceso):
         return values
 
 
-@router.post('/acceso')
-def validar_presidencia(body: Acceso):
-    clave = os.getenv('METAS_PRESIDENCIA_CLAVE')
-    if not clave:
-        raise HTTPException(503, 'Falta configurar METAS_PRESIDENCIA_CLAVE en el servidor.')
-    if not secrets.compare_digest(clave.encode(), body.clave.get_secret_value().encode()):
-        raise HTTPException(403, 'Clave de Presidencia incorrecta.')
-    return {'ok': True}
-
-
 @router.get('/{year}')
 def consultar(year: int = Path(..., ge=2000, le=2100), db: Session = Depends(get_db)):
     plan = db.get(PlanAnual, year)
@@ -84,14 +70,17 @@ def consultar(year: int = Path(..., ge=2000, le=2100), db: Session = Depends(get
     for nombre, cantidad in conteos:
         unidad = (nombre or '').strip() or 'Sin unidad registrada'
         reales[unidad] = reales.get(unidad, 0) + cantidad
+    if not reales:
+        cierre = db.get(CierreBautismos, year)
+        if cierre:
+            reales = cierre.unidades
     return dict(version=plan.version if plan else 0, metas=plan.metas if plan else {},
                 unidades=plan.unidades if plan else {}, reales=reales, historial=historial(db))
 
 
-@router.put('/{year}')
+@router.put('/{year}', dependencies=[Depends(exigir_presidencia)])
 def guardar(body: Plan, year: int = Path(..., ge=2000, le=2100), db: Session = Depends(get_db)):
-    validar_presidencia(body)
-    datos = body.dict(exclude={'clave'})
+    datos = body.dict()
     datos['version'] += 1
     conflicto = HTTPException(409, 'Otra persona modificó las metas. Recargue la página.')
     try:

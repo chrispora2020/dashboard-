@@ -14,6 +14,28 @@ GRUPOS = {
 MONTEVIDEO = timezone(timedelta(hours=-3))
 
 
+class CierreBautismos(Base):
+    __tablename__ = 'cierres_bautismos'
+    year = Column(Integer, primary_key=True)
+    unidades = Column(JSON, nullable=False)
+
+
+def guardar_bautismos(db):
+    persona = PersonaConverso
+    anio = func.extract('year', persona.fecha_confirmacion)
+    conteos = db.query(anio, persona.unidad, func.count()).filter(
+        persona.fecha_confirmacion >= datetime(2026, 1, 1).date()
+    ).group_by(anio, persona.unidad)
+    cierres = {}
+    for year, nombre, cantidad in conteos:
+        unidad = (nombre or '').strip() or 'Sin unidad registrada'
+        unidades = cierres.setdefault(int(year), {})
+        unidades[unidad] = unidades.get(unidad, 0) + cantidad
+    for year, unidades in cierres.items():
+        db.merge(CierreBautismos(year=year, unidades=unidades))
+    db.flush()
+
+
 class CorteRecomendacion(Base):
     __tablename__ = 'cortes_recomendaciones'
     grupo = Column(String, primary_key=True)
@@ -52,6 +74,8 @@ def calcular(db, grupo):
 
 def registrar_corte(db, grupo):
     db.flush()
+    if grupo == 'conversos_recomendacion':
+        guardar_bautismos(db)
     corte = calcular(db, grupo)
     if corte:
         db.merge(corte)

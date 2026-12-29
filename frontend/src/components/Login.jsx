@@ -1,3 +1,5 @@
+import axios from 'axios'
+import API_BASE from '../config'
 import { useEffect, useState } from 'react'
 
 const MOBILE_BREAKPOINT = 640
@@ -28,13 +30,12 @@ export default function Login({ onLogin }) {
       email: 'consejo@dashboard.local'
     },
     presidencia: {
-      password: import.meta.env.VITE_ROLE_PASSWORD_PRESIDENCIA || 'Presidencia2026Maroñas#',
       name: 'Presidencia',
       email: 'presidencia@dashboard.local'
     }
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault()
     setError('')
 
@@ -45,12 +46,22 @@ export default function Login({ onLogin }) {
       return
     }
 
-    if (password.trim() !== roleConfig.password) {
+    let session
+    if (role === 'presidencia') {
+      try {
+        const { data } = await axios.post(API_BASE + '/api/auth/presidencia', { password: password.trim() })
+        session = data
+      } catch (error) {
+        setError(error.response?.status === 401 ? 'Clave incorrecta.' : 'No se pudo validar la sesi\u00f3n con el servidor.')
+        return
+      }
+    } else if (password.trim() !== roleConfig.password) {
       setError('Contraseña incorrecta para el rol seleccionado.')
       return
     }
 
     onLogin({
+      session,
       role,
       name: roleConfig.name,
       email: roleConfig.email

@@ -35,6 +35,11 @@ export function entrevistas(parsed) {
   }
 }
 
+export function proponerBautismos(real, aumento = 15) {
+  if (!real || aumento === '' || aumento < 0 || aumento > 100) return null
+  return real + Math.round(real * aumento / 100)
+}
+
 export function sugerir(meta, registro) {
   if (registro?.real == null) return null
   const { actual, potencial, unit } = medir(meta, registro)

@@ -1,11 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from . import db
+from .sesion_presidencia import iniciar_sesion
 from .schemas import UserCreate, UserLogin, UserOut
 from .models import User
 from .auth import hash_password, verify_password, create_access_token
 from sqlalchemy.orm import Session
 
 router = APIRouter()
+router.post('/presidencia')(iniciar_sesion)
 
 
 @router.post('/register')
